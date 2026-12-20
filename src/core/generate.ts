@@ -1,0 +1,366 @@
+import { AIR, blockId, blockState, IS_CUBE, STATES, type Flora } from './blocks';
+import { Grid } from './grid';
+import { Noise } from './noise';
+import type { Params } from './params';
+import { hash3, hashString, Rng } from './random';
+import { buildShape, spikeSection, type IslandShape, type Spike } from './shape';
+import { growTree, treeMargin } from './trees';
+
+/** Above this, browsers start running out of memory while meshing. */
+export const MAX_CELLS = 120_000_000;
+
+const ROCK = 255;
+
+interface Placed {
+  shape: IslandShape;
+  seed: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface Island {
+  grid: Grid;
+  /** Number of blocks of each state, indexed like STATES. */
+  counts: Uint32Array;
+  blocks: number;
+  /** True if something reached the border of the working box and may have been cut. */
+  clipped: boolean;
+}
+
+export function generate(p: Params): Island {
+  const placed = layOut(p);
+  const trees = p.treeDensity > 0 ? treeMargin(p.tree, p.treeSize) : { side: 2, up: 3 };
+  const grid = allocate(placed, trees.side, trees.up);
+
+  for (const island of placed) {
+    fillColumns(grid, island, p);
+    for (const spike of island.shape.spikes) fillSpike(grid, island, spike, p);
+  }
+  const exposed = paintRock(grid, placed, p);
+  addOre(grid, exposed, p);
+  supportFallingBlocks(grid);
+  for (const island of placed) decorate(grid, island, p);
+  return finish(grid);
+}
+
+/** The main island at the origin, then satellites on a loose spiral, never overlapping. */
+function layOut(p: Params): Placed[] {
+  const main = buildShape(p, p.radius, 1, `${p.seed}/0`);
+  const placed: Placed[] = [{ shape: main, seed: `${p.seed}/0`, x: 0, y: 0, z: 0 }];
+  const rng = new Rng(`${p.seed}/archipelago`);
+  const turn = rng.range(0, Math.PI * 2);
+  const canopy = p.treeDensity > 0 ? treeMargin(p.tree, p.treeSize).side * 0.5 : 0;
+  for (let i = 1; i <= p.satellites; i++) {
+    const radius = Math.max(3, p.radius * (p.satelliteSize / 100) * rng.range(0.6, 1.25));
+    const scale = Math.min(1, (radius / p.radius) ** 0.75);
+    const seed = `${p.seed}/${i}`;
+    const shape = buildShape(p, radius, scale, seed);
+    const angle = turn + i * 2.39996 + rng.range(-0.3, 0.3);
+    const y = Math.round(rng.range(-1, 1) * p.satelliteHeight);
+    let distance = main.extent + shape.extent + 3 + canopy + p.radius * (p.satelliteSpread / 100) * rng.range(0.3, 1);
+    let x = 0, z = 0;
+    for (;;) {
+      x = Math.round(Math.cos(angle) * distance);
+      z = Math.round(Math.sin(angle) * distance);
+      const free = placed.every((o) => Math.hypot(o.x - x, o.z - z) >= o.shape.extent + shape.extent + 3);
+      if (free) break;
+      distance += 2;
+    }
+    placed.push({ shape, seed, x, y, z });
+  }
+  return placed;
+}
+
+function allocate(placed: Placed[], side: number, up: number): Grid {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (const { shape, x, y, z } of placed) {
+    const r = Math.ceil(shape.extent) + side;
+    x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r);
+    z0 = Math.min(z0, z - r); z1 = Math.max(z1, z + r);
+    y0 = Math.min(y0, y + shape.minY - 5); y1 = Math.max(y1, y + shape.maxY + up);
+  }
+  const sx = x1 - x0 + 1, sy = y1 - y0 + 1, sz = z1 - z0 + 1;
+  if (sx * sy * sz > MAX_CELLS) {
+    throw new Error("Cette île est trop grande pour le navigateur. Réduis le rayon, l'espacement ou le nombre d'îlots.");
+  }
+  return new Grid(x0, y0, z0, sx, sy, sz);
+}
+
+function fillColumns(grid: Grid, { shape, seed, x, y, z }: Placed, p: Params): void {
+  const noise = new Noise(`${seed}/soil`);
+  const surface = blockId(p.surface), alternate = blockId(p.surfaceAlt), soil = blockId(p.soil);
+  const threshold = 1 - (p.surfaceAltAmount / 100) * 2;
+  forEachColumn(shape, (i, lx, lz) => {
+    const top = shape.top[i]!, bottom = shape.bottom[i]!;
+    const wanted = p.soilDepth === 0 ? 0 : Math.max(1, Math.round(p.soilDepth + noise.noise2(lx / 7, lz / 7) * 0.9));
+    // Keep rock visible from below wherever the column is thick enough.
+    const soilDepth = Math.min(wanted, Math.max(0, top - bottom - 1));
+    const patch = p.surfaceAltAmount > 0 && noise.fbm2(lx / 9 + 40, lz / 9 - 40, 2) * 1.5 > threshold;
+    for (let h = bottom; h <= top; h++) {
+      const id = h === top ? (patch ? alternate : surface) : h >= top - soilDepth ? soil : ROCK;
+      grid.set(x + lx, y + h, z + lz, id);
+    }
+  });
+}
+
+function fillSpike(grid: Grid, { shape, seed, x, y, z }: Placed, s: Spike, p: Params): void {
+  const salt = hashString(seed);
+  const roughness = 0.16 * (p.roughness / 100);
+  const end = s.yBase - s.length;
+  const fill = (lx: number, h: number, lz: number) => {
+    const i = grid.index(x + lx, y + h, z + lz);
+    if (i >= 0 && grid.data[i] === AIR) grid.data[i] = ROCK;
+  };
+  let { coreX: px, coreZ: pz } = spikeSection(s, 0);
+  for (let h = s.yStart; h > end; h--) {
+    // Counting from the next layer down makes the last one a single block, however short the spike.
+    const c = spikeSection(s, h >= s.yBase ? 0 : Math.min(1, (s.yBase - h + 1) / s.length));
+    // Step the axis one face at a time: a leaning tip must never hang by an edge.
+    fill(px, h, pz);
+    while (px !== c.coreX) { px += Math.sign(c.coreX - px); fill(px, h, pz); }
+    while (pz !== c.coreZ) { pz += Math.sign(c.coreZ - pz); fill(px, h, pz); }
+
+    // Thin sections stay perfectly regular; only thick ones get a chiselled surface.
+    const wobble = c.radius > 1.8 ? roughness : 0;
+    const reach = c.radius * (1 + wobble);
+    for (let lz = Math.ceil(c.z - reach); lz <= c.z + reach; lz++) {
+      for (let lx = Math.ceil(c.x - reach); lx <= c.x + reach; lx++) {
+        const limit = wobble ? c.radius * (1 + wobble * (hash3(lx, h >> 2, lz, salt) * 2 - 1)) : c.radius;
+        if (Math.hypot(lx - c.x, lz - c.z) > limit) continue;
+        if (h >= s.yBase) {
+          const column = (lz + shape.half) * shape.size + lx + shape.half;
+          if (!shape.mask[column] || h >= shape.bottom[column]!) continue;
+        }
+        // Thin sections only ever shrink on the way down, so no block juts out near the tip.
+        if (h < s.yBase && c.radius < 1.3 && grid.get(x + lx, y + h + 1, z + lz) === AIR) continue;
+        fill(lx, h, lz);
+      }
+    }
+  }
+}
+
+/**
+ * Walks each island from its heart, turning placeholder rock into real materials.
+ * Whatever the walk cannot reach is floating debris and gets removed.
+ * Returns the rock cells that touch air.
+ */
+function paintRock(grid: Grid, placed: Placed[], p: Params): number[] {
+  const { data, sizeX, layer } = grid;
+  const seen = new Uint8Array(data.length);
+  const exposed: number[] = [];
+  const rocks = [blockId(p.rockTop), blockId(p.rockMid), blockId(p.rockLow)];
+  const blend = p.rockBlend / 100;
+  let stack = new Int32Array(1 << 16);
+
+  for (const { shape, seed, x, y, z } of placed) {
+    const noise = new Noise(`${seed}/rock`);
+    const salt = hashString(`${seed}/dither`);
+    const hx = (shape.heart % shape.size) - shape.half, hz = Math.floor(shape.heart / shape.size) - shape.half;
+    const start = grid.index(x + hx, y + shape.top[shape.heart]!, z + hz);
+    const span = Math.max(1, -shape.minY);
+    let length = 0;
+    stack[length++] = start;
+    seen[start] = 1;
+    while (length > 0) {
+      const c = stack[--length]!;
+      if (length + 6 > stack.length) {
+        const bigger = new Int32Array(stack.length * 2);
+        bigger.set(stack);
+        stack = bigger;
+      }
+      let touchesAir = false;
+      // The box always keeps an empty border, so these six offsets stay inside it.
+      for (const n of [c - 1, c + 1, c - sizeX, c + sizeX, c - layer, c + layer]) {
+        if (data[n] === AIR) touchesAir = true;
+        else if (!seen[n]) { seen[n] = 1; stack[length++] = n; }
+      }
+      if (data[c] !== ROCK) continue;
+      const wy = Math.floor(c / layer), wz = Math.floor((c % layer) / sizeX), wx = (c % layer) % sizeX;
+      const lx = wx + grid.minX - x, ly = wy + grid.minY - y, lz = wz + grid.minZ - z;
+      let t = -ly / span;
+      if (blend > 0) t += blend * (0.34 * noise.noise3(lx / 6, ly / 5, lz / 6) + 0.3 * (hash3(lx, ly, lz, salt) - 0.5));
+      data[c] = rocks[t < 1 / 3 ? 0 : t < 2 / 3 ? 1 : 2]!;
+      if (touchesAir) exposed.push(c);
+    }
+  }
+  for (let i = 0; i < data.length; i++) if (data[i] !== AIR && !seen[i]) data[i] = AIR;
+  return exposed;
+}
+
+/** Small veins that start on visible rock, since buried ore would never be seen. */
+function addOre(grid: Grid, exposed: number[], p: Params): void {
+  if (p.oreDensity === 0 || exposed.length === 0) return;
+  const rng = new Rng(`${p.seed}/ore`);
+  const ore = blockId(p.ore);
+  const rocks = new Set([p.rockTop, p.rockMid, p.rockLow].map(blockId));
+  const steps = [1, -1, grid.sizeX, -grid.sizeX, grid.layer, -grid.layer];
+  const veins = Math.round(exposed.length * (p.oreDensity / 100) * 0.06);
+  for (let v = 0; v < veins; v++) {
+    let c = rng.pick(exposed);
+    for (let n = rng.int(2, 6); n > 0; n--) {
+      if (rocks.has(grid.data[c]!)) grid.data[c] = ore;
+      const next = c + rng.pick(steps);
+      if (grid.data[next] !== AIR) c = next;
+    }
+  }
+}
+
+/** Sand and gravel over a void would fall as soon as the schematic is placed. */
+function supportFallingBlocks(grid: Grid): void {
+  const solidFor = STATES.map((s) => (s.supportedBy ? blockId(s.supportedBy) : 0));
+  const { data, layer } = grid;
+  for (let i = layer; i < data.length; i++) {
+    const solid = solidFor[data[i]!]!;
+    if (solid && data[i - layer] === AIR) data[i] = solid;
+  }
+}
+
+const MEADOW_FLOWERS = ['dandelion', 'poppy', 'cornflower', 'oxeye_daisy', 'azure_bluet', 'allium'];
+const PLANTS: Record<Flora, { low: string[]; flowers: string[] }> = {
+  meadow: { low: ['short_grass', 'short_grass', 'short_grass', 'fern'], flowers: MEADOW_FLOWERS },
+  desert: { low: ['dead_bush'], flowers: [] },
+  mycelium: { low: [], flowers: ['red_mushroom', 'brown_mushroom'] },
+  crimson: { low: ['crimson_roots'], flowers: ['crimson_fungus'] },
+  warped: { low: ['warped_roots'], flowers: ['warped_fungus'] },
+};
+
+function decorate(grid: Grid, island: Placed, p: Params): void {
+  const { shape, seed, x, y, z } = island;
+  if (p.treeDensity > 0) plantTrees(grid, island, p);
+
+  const rng = new Rng(`${seed}/plants`);
+  const noise = new Noise(`${seed}/plants`);
+  const tallLower = blockId('tall_grass_lower'), tallUpper = blockId('tall_grass_upper');
+  forEachColumn(shape, (i, lx, lz) => {
+    const roll = rng.next(), flowerRoll = rng.next(), kind = rng.next(), tall = rng.next();
+    const gx = x + lx, gy = y + shape.top[i]!, gz = z + lz;
+    const flora = STATES[grid.get(gx, gy, gz)]!.flora;
+    if (!flora || grid.get(gx, gy + 1, gz) !== AIR) return;
+    const { low, flowers } = PLANTS[flora];
+    // Flowers gather in patches of one kind.
+    const patch = noise.noise2(lx / 6, lz / 6) * 0.5 + 0.5;
+    if (flowers.length && flowerRoll < (p.flowerDensity / 100) * patch ** 2) {
+      const species = Math.floor((noise.noise2(lx / 15 + 50, lz / 15) * 0.5 + 0.5) * flowers.length * 0.999 + kind * 0.6);
+      grid.set(gx, gy + 1, gz, blockId(flowers[species % flowers.length]!));
+    } else if (low.length && roll < (p.grassDensity / 100) * (0.4 + 0.8 * noise.fbm2(lx / 8 - 30, lz / 8, 2) + 0.3)) {
+      if (flora === 'meadow' && tall < 0.14 && grid.get(gx, gy + 2, gz) === AIR) {
+        grid.set(gx, gy + 1, gz, tallLower);
+        grid.set(gx, gy + 2, gz, tallUpper);
+      } else {
+        grid.set(gx, gy + 1, gz, blockId(low[Math.floor(kind * low.length)]!));
+      }
+    }
+  });
+
+  if (p.vineDensity > 0) hangVines(grid, island, p);
+  if (p.dripstoneTips) hangDripstone(grid, island);
+}
+
+function plantTrees(grid: Grid, { shape, seed, x, y, z }: Placed, p: Params): void {
+  const rng = new Rng(`${seed}/trees`);
+  const spacing = lerp(17, 4.5, p.treeDensity / 100) * Math.max(0.8, p.treeSize);
+  const stems: { x: number; z: number }[] = [];
+  const turfToDirt = new Set([blockId('grass_block'), blockId('podzol'), blockId('mycelium')]);
+  const tries = Math.ceil((shape.area / (spacing * spacing)) * 5);
+  for (let t = 0; t < tries; t++) {
+    const i = rng.int(0, shape.size - 1), j = rng.int(0, shape.size - 1);
+    const gap = spacing * rng.range(0.75, 1.35);
+    const c = j * shape.size + i;
+    if (!shape.mask[c] || shape.edge[c]! < Math.min(3, 1.5 + p.treeSize)) continue;
+    const h = shape.top[c]!;
+    const slope = Math.max(...[c - 1, c + 1, c - shape.size, c + shape.size].map((n) => Math.abs(shape.top[n]! - h)));
+    if (slope > 1 || stems.some((s) => Math.hypot(s.x - i, s.z - j) < gap)) continue;
+    stems.push({ x: i, z: j });
+    const gx = x + i - shape.half, gz = z + j - shape.half;
+    if (turfToDirt.has(grid.get(gx, y + h, gz))) grid.set(gx, y + h, gz, blockId('dirt'));
+    growTree(grid, rng, p.tree, p.treeSize, gx, y + h + 1, gz);
+  }
+}
+
+const SIDES = [
+  // A vine in the cell at (dx, dz) clings to the block on the opposite side.
+  { dx: 1, dz: 0, key: 'vine_west' },
+  { dx: -1, dz: 0, key: 'vine_east' },
+  { dx: 0, dz: 1, key: 'vine_north' },
+  { dx: 0, dz: -1, key: 'vine_south' },
+] as const;
+
+function hangVines(grid: Grid, { shape, seed, x, y, z }: Placed, p: Params): void {
+  const rng = new Rng(`${seed}/vines`);
+  forEachColumn(shape, (i, lx, lz) => {
+    if (shape.edge[i]! > 1.5) return;
+    for (const { dx, dz, key } of SIDES) {
+      const roll = rng.next(), reach = rng.range(0.3, 1);
+      if (shape.mask[i + dz * shape.size + dx] || roll >= (p.vineDensity / 100) * 0.8) continue;
+      const length = Math.max(1, Math.round(p.vineLength * reach));
+      for (let n = 0; n < length; n++) {
+        const h = y + shape.top[i]! - n;
+        if (grid.get(x + lx + dx, h, z + lz + dz) !== AIR) break;
+        grid.set(x + lx + dx, h, z + lz + dz, blockId(key));
+      }
+    }
+  });
+}
+
+function hangDripstone(grid: Grid, { shape, seed, x, y, z }: Placed): void {
+  const rng = new Rng(`${seed}/dripstone`);
+  for (const s of shape.spikes) {
+    const length = rng.int(1, 4);
+    const tip = spikeSection(s, 1);
+    const gx = x + tip.coreX, gz = z + tip.coreZ;
+    let gy = y + Math.floor(s.yBase - s.length) - 1;
+    while (gy < y && !IS_CUBE[grid.get(gx, gy, gz)]) gy++;
+    if (gy >= y) continue;
+    const chain = ['dripstone_tip', 'dripstone_frustum', 'dripstone_middle', 'dripstone_base'].slice(0, length).reverse();
+    if (chain.some((_, n) => grid.get(gx, gy - 1 - n, gz) !== AIR)) continue;
+    chain.forEach((key, n) => grid.set(gx, gy - 1 - n, gz, blockId(key)));
+  }
+}
+
+/** Crops the box to its content and counts blocks. */
+function finish(grid: Grid): Island {
+  const { data, sizeX, sizeY, sizeZ, layer } = grid;
+  let x0 = sizeX, y0 = sizeY, z0 = sizeZ, x1 = -1, y1 = -1, z1 = -1, blocks = 0;
+  const counts = new Uint32Array(STATES.length);
+  for (let i = 0, y = 0; y < sizeY; y++) {
+    for (let z = 0; z < sizeZ; z++) {
+      for (let x = 0; x < sizeX; x++, i++) {
+        const id = data[i]!;
+        if (id === AIR) continue;
+        counts[id]!++;
+        blocks++;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (z < z0) z0 = z;
+        if (z > z1) z1 = z;
+        if (y < y0) y0 = y;
+        y1 = y;
+      }
+    }
+  }
+  const out = new Grid(grid.minX + x0, grid.minY + y0, grid.minZ + z0, x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1);
+  for (let y = 0; y < out.sizeY; y++) {
+    for (let z = 0; z < out.sizeZ; z++) {
+      const from = (y + y0) * layer + (z + z0) * sizeX + x0;
+      out.data.set(data.subarray(from, from + out.sizeX), y * out.layer + z * out.sizeX);
+    }
+  }
+  const clipped = x0 === 0 || y0 === 0 || z0 === 0 || x1 === sizeX - 1 || y1 === sizeY - 1 || z1 === sizeZ - 1;
+  return { grid: out, counts, blocks, clipped };
+}
+
+function forEachColumn(shape: IslandShape, visit: (index: number, x: number, z: number) => void): void {
+  for (let j = 0, i = 0; j < shape.size; j++) {
+    for (let k = 0; k < shape.size; k++, i++) if (shape.mask[i]) visit(i, k - shape.half, j - shape.half);
+  }
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+/** Display name of a material key. */
+export function materialLabel(key: string): string {
+  return blockState(key).label;
+}

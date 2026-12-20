@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Génère des îles flottantes Minecraft et exporte-les pour Litematica." />
+    <meta name="theme-color" content="#16212b" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><path fill='%2383b553' d='M1 4h14v3H1z'/><path fill='%23866043' d='M2 7h12v2H2z'/><path fill='%237e7e7f' d='M3 9h10v1h-1v2h-1v-1h-1v3H9v2H8v-2H7v-2H6v1H5v-2H4v-1H3z'/></svg>" />
+    <title>Îles flottantes</title>
+  </head>
+  <body>
+    <main id="view" aria-label="Aperçu 3D de l'île">
+      <div class="views" role="group" aria-label="Angle de vue">
+        <button type="button" data-view="front">Face</button>
+        <button type="button" data-view="top">Dessus</button>
+        <button type="button" data-view="below">Dessous</button>
+      </div>
+      <dl class="facts">
+        <div><dt>Dimensions</dt><dd id="size">…</dd></div>
+        <div><dt>Blocs</dt><dd id="blocks">…</dd></div>
+      </dl>
+    </main>
+    <aside>
+      <header>
+        <h1>Îles flottantes</h1>
+        <div class="seed">
+          <label for="seed">Graine</label>
+          <input id="seed" type="text" maxlength="64" autocomplete="off" spellcheck="false" />
+          <button id="reroll" type="button">Nouvelle île</button>
+        </div>
+      </header>
+      <div class="scroll">
+        <section aria-labelledby="presets-title">
+          <h2 id="presets-title">Styles</h2>
+          <div id="presets"></div>
+        </section>
+        <div id="settings"></div>
+        <details class="group">
+          <summary>Blocs nécessaires</summary>
+          <ul id="inventory"></ul>
+        </details>
+      </div>
+      <footer>
+        <div class="file">
+          <div><label for="name">Nom du schematic</label><input id="name" type="text" maxlength="60" value="Île flottante" autocomplete="off" /></div>
+          <div id="version-slot"><label for="version">Minecraft</label></div>
+        </div>
+        <div class="exports">
+          <button type="button" class="primary" data-export="litematic" disabled>Exporter en .litematic</button>
+          <button type="button" data-export="schem" disabled title="Pour WorldEdit, FAWE ou Axiom">.schem</button>
+        </div>
+        <p id="status" role="status"></p>
+      </footer>
+    </aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
