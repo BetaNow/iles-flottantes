@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { IslandMesh, MeshData } from './mesh';
-import { paintTile, TILE, TILE_NAMES } from './tiles';
+import { tilePixels } from './textures';
+import { TILE, TILE_NAMES } from './tiles';
 
 export interface Bounds {
   min: [number, number, number];
@@ -27,7 +28,7 @@ export class Scene {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(38, 1, 0.5, 4000);
   private readonly controls: OrbitControls;
-  private readonly sun = new THREE.DirectionalLight('#fff0d6', 2.3);
+  private readonly sun = new THREE.DirectionalLight('#fff3df', 2.6);
   private readonly cubes: THREE.Mesh;
   private readonly plants: THREE.Mesh;
   private frame: Frame | null = null;
@@ -50,7 +51,7 @@ export class Scene {
     this.sun.shadow.bias = -0.0004;
 
     // The underside is half the point of the island, so light bounces back up from the haze.
-    const sky = new THREE.HemisphereLight('#e8f3ff', '#b9c8d4', 2.1);
+    const sky = new THREE.HemisphereLight('#eef6ff', '#bccad5', 2.35);
     const bounce = new THREE.DirectionalLight('#d5e4f2', 0.9);
     bounce.position.set(-0.5, -0.8, 0.7);
     this.scene.add(this.cubes, this.plants, this.sun, this.sun.target, sky, bounce);
@@ -166,8 +167,8 @@ function tileArray(anisotropy: number): THREE.DataArrayTexture {
   const row = TILE * 4;
   const pixels = new Uint8Array(TILE_NAMES.length * TILE * row);
   TILE_NAMES.forEach((name, layer) => {
-    const tile = paintTile(name);
-    // Tiles are painted top row first, textures are read bottom row first.
+    const tile = tilePixels(name);
+    // Tiles come top row first, textures are read bottom row first.
     for (let y = 0; y < TILE; y++) {
       pixels.set(tile.subarray(y * row, (y + 1) * row), (layer * TILE + TILE - 1 - y) * row);
     }

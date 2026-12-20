@@ -36,66 +36,66 @@ const range = (
 /** Every setting, in display order. Also the reference for validating shared links. */
 export const FIELD_GROUPS: readonly FieldGroup[] = [
   {
-    title: 'Taille et contour', open: true, fields: [
-      range('radius', 'Rayon', 6, 72, 'blocs'),
-      range('stretch', 'Allongement', 0, 100, '%'),
-      range('irregularity', 'Irrégularité', 0, 100, '%'),
-      range('coastDetail', 'Découpe du bord', 0, 100, '%'),
+    title: 'Size and outline', open: true, fields: [
+      range('radius', 'Radius', 6, 72, 'blocks'),
+      range('stretch', 'Stretch', 0, 100, '%'),
+      range('irregularity', 'Irregularity', 0, 100, '%'),
+      range('coastDetail', 'Edge detail', 0, 100, '%'),
     ],
   },
   {
-    title: 'Dessous et pics', open: true, fields: [
-      range('depth', 'Épaisseur de la base', 2, 80, 'blocs'),
-      range('taper', 'Creusement du profil', 40, 250, '%'),
-      range('centralSpike', 'Pic central', 0, 100, '%'),
-      range('spikeDensity', 'Densité des pics', 0, 100, '%'),
-      range('spikeLength', 'Longueur des pics', 2, 80, 'blocs'),
-      range('spikeWidth', 'Largeur des pics', 1, 10, 'blocs', 0.5),
-      range('lean', 'Inclinaison des pics', 0, 100, '%'),
-      range('roughness', 'Rugosité', 0, 100, '%'),
-      { kind: 'toggle', key: 'dripstoneTips', label: 'Pointes en spéléothème' },
+    title: 'Underside and spikes', open: true, fields: [
+      range('depth', 'Base depth', 2, 80, 'blocks'),
+      range('taper', 'Underside taper', 40, 250, '%'),
+      range('centralSpike', 'Central spike', 0, 100, '%'),
+      range('spikeDensity', 'Spike density', 0, 100, '%'),
+      range('spikeLength', 'Spike length', 2, 80, 'blocks'),
+      range('spikeWidth', 'Spike width', 1, 10, 'blocks', 0.5),
+      range('lean', 'Spike lean', 0, 100, '%'),
+      range('roughness', 'Roughness', 0, 100, '%'),
+      { kind: 'toggle', key: 'dripstoneTips', label: 'Pointed dripstone tips' },
     ],
   },
   {
-    title: 'Matériaux', open: true, fields: [
+    title: 'Materials', open: true, fields: [
       { kind: 'choice', key: 'surface', label: 'Surface', choices: materials('surface') },
-      { kind: 'choice', key: 'surfaceAlt', label: 'Taches de surface', choices: materials('surface') },
-      range('surfaceAltAmount', 'Quantité de taches', 0, 100, '%'),
-      { kind: 'choice', key: 'soil', label: 'Sous-sol', choices: materials('soil') },
-      range('soilDepth', 'Épaisseur du sous-sol', 0, 10, 'blocs'),
-      { kind: 'choice', key: 'rockTop', label: 'Roche, haut', choices: materials('rock') },
-      { kind: 'choice', key: 'rockMid', label: 'Roche, milieu', choices: materials('rock') },
-      { kind: 'choice', key: 'rockLow', label: 'Roche, pointes', choices: materials('rock') },
-      range('rockBlend', 'Fondu entre les roches', 0, 100, '%'),
-      { kind: 'choice', key: 'ore', label: 'Filons', choices: materials('ore') },
-      range('oreDensity', 'Quantité de filons', 0, 100, '%'),
+      { kind: 'choice', key: 'surfaceAlt', label: 'Surface patches', choices: materials('surface') },
+      range('surfaceAltAmount', 'Patch amount', 0, 100, '%'),
+      { kind: 'choice', key: 'soil', label: 'Subsoil', choices: materials('soil') },
+      range('soilDepth', 'Subsoil depth', 0, 10, 'blocks'),
+      { kind: 'choice', key: 'rockTop', label: 'Upper rock', choices: materials('rock') },
+      { kind: 'choice', key: 'rockMid', label: 'Middle rock', choices: materials('rock') },
+      { kind: 'choice', key: 'rockLow', label: 'Lower rock', choices: materials('rock') },
+      range('rockBlend', 'Rock blending', 0, 100, '%'),
+      { kind: 'choice', key: 'ore', label: 'Veins', choices: materials('ore') },
+      range('oreDensity', 'Vein amount', 0, 100, '%'),
     ],
   },
   {
-    title: 'Relief', fields: [
-      range('hillHeight', 'Hauteur des collines', 0, 40, 'blocs'),
-      range('hillScale', 'Étendue des collines', 0, 100, '%'),
-      range('terrace', 'Hauteur des terrasses', 1, 6, 'blocs'),
-      range('edgeDrop', 'Bord arrondi', 0, 8, 'blocs'),
+    title: 'Terrain', fields: [
+      range('hillHeight', 'Hill height', 0, 40, 'blocks'),
+      range('hillScale', 'Hill spread', 0, 100, '%'),
+      range('terrace', 'Terrace height', 1, 6, 'blocks'),
+      range('edgeDrop', 'Rounded edge', 0, 8, 'blocks'),
     ],
   },
   {
-    title: 'Végétation', fields: [
-      { kind: 'choice', key: 'tree', label: 'Arbres', choices: trees },
-      range('treeDensity', "Densité d'arbres", 0, 100, '%'),
-      range('treeSize', 'Taille des arbres', 0.6, 2.5, '×', 0.1),
-      range('grassDensity', 'Herbes', 0, 100, '%'),
-      range('flowerDensity', 'Fleurs', 0, 100, '%'),
-      range('vineDensity', 'Lianes', 0, 100, '%'),
-      range('vineLength', 'Longueur des lianes', 1, 24, 'blocs'),
+    title: 'Vegetation', fields: [
+      { kind: 'choice', key: 'tree', label: 'Trees', choices: trees },
+      range('treeDensity', 'Tree density', 0, 100, '%'),
+      range('treeSize', 'Tree size', 0.6, 2.5, '×', 0.1),
+      range('grassDensity', 'Grass', 0, 100, '%'),
+      range('flowerDensity', 'Flowers', 0, 100, '%'),
+      range('vineDensity', 'Vines', 0, 100, '%'),
+      range('vineLength', 'Vine length', 1, 24, 'blocks'),
     ],
   },
   {
-    title: 'Îlots autour', fields: [
-      range('satellites', "Nombre d'îlots", 0, 12),
-      range('satelliteSize', 'Taille des îlots', 10, 50, '%'),
-      range('satelliteSpread', 'Éloignement', 0, 100, '%'),
-      range('satelliteHeight', 'Décalage en hauteur', 0, 50, 'blocs'),
+    title: 'Surrounding islets', fields: [
+      range('satellites', 'Number of islets', 0, 12),
+      range('satelliteSize', 'Islet size', 10, 50, '%'),
+      range('satelliteSpread', 'Spread', 0, 100, '%'),
+      range('satelliteHeight', 'Height variation', 0, 50, 'blocks'),
     ],
   },
 ];

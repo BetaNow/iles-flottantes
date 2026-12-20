@@ -29,7 +29,7 @@ function usedPalette(island: Island, version: GameVersion): { states: BlockState
     states.push(state);
   });
   if (missing.size) {
-    throw new Error(`Absent de Minecraft ${version.label} : ${[...missing].join(', ')}. Change de matériau ou de version.`);
+    throw new Error(`Not in Minecraft ${version.label}: ${[...missing].join(', ')}. Pick another material or version.`);
   }
   return { states, remap };
 }

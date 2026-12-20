@@ -74,6 +74,12 @@ const FACES: readonly { normal: Vec; across: Vec; up: Vec; part: 'top' | 'side' 
 const CORNERS = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
 const UP: Vec = [0, 1, 0];
 
+/** Natural ground gets a random quarter turn per block, as in the game, to hide the repeating pattern. */
+const TURNED = Uint8Array.from(STATES, (s) => (
+  ['grass_block', 'dirt', 'sand', 'red_sand', 'stone', 'deepslate', 'netherrack', 'mycelium', 'podzol',
+    'crimson_nylium', 'warped_nylium', 'moss_block'].includes(s.name) ? 1 : 0
+));
+
 const layerOf = new Map(TILE_NAMES.map((name, i) => [name, i]));
 const LAYERS = STATES.map((s, i) => (i === AIR ? null : {
   top: layerOf.get(s.tiles.top)!, side: layerOf.get(s.tiles.side)!, bottom: layerOf.get(s.tiles.bottom)!,
@@ -102,6 +108,7 @@ export function buildMesh(grid: Grid): IslandMesh {
           const nx = x + n[0], ny = y + n[1], nz = z + n[2];
           if (solid(nx, ny, nz)) continue;
           const light = [0, 0, 0, 0];
+          const turn = part !== 'side' && TURNED[id] ? Math.floor(hash3(wx, wy, wz, 3) * 4) : 0;
           for (let c = 0; c < 4; c++) {
             const [u, v] = CORNERS[c]!;
             const s = u * 2 - 1, t = v * 2 - 1;
@@ -113,7 +120,7 @@ export function buildMesh(grid: Grid): IslandMesh {
               wx + 0.5 + (n[0] + a[0] * s + b[0] * t) / 2,
               wy + 0.5 + (n[1] + a[1] * s + b[1] * t) / 2,
               wz + 0.5 + (n[2] + a[2] * s + b[2] * t) / 2,
-              n, u, v, tiles[part], light[c]!,
+              n, CORNERS[(c + turn) % 4]![0], CORNERS[(c + turn) % 4]![1], tiles[part], light[c]!,
             );
           }
           cubes.quad(light[0]! + light[2]! < light[1]! + light[3]!);

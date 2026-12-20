@@ -1,7 +1,7 @@
 import { STATES } from '../core/blocks';
 import { Rng } from '../core/random';
 
-/** Original 16×16 textures, painted from code: no game asset is bundled. */
+/** 16×16 look-alike textures painted from code, for when the game's own cannot be loaded (see textures.ts). */
 export const TILE = 16;
 
 type Rgb = readonly [number, number, number];
@@ -244,8 +244,10 @@ const PAINTERS: Record<string, Painter> = {
   magma_block: cracked(cobbled('#6a2a15', '#e0741f'), '#f5a431', 2),
   sandstone: strata(tones('#d8ca9a', 0.08), 0.15),
   sandstone_top: plain('#dfd3a6', 0.04, 4, 4, 0.5),
+  sandstone_bottom: plain('#d6c795', 0.07, 5, 5, 0.5),
   red_sandstone: strata(tones('#b8611d', 0.1), 0.15),
   red_sandstone_top: plain('#b9632a', 0.05, 4, 4, 0.5),
+  red_sandstone_bottom: plain('#b25c1c', 0.08, 5, 5, 0.5),
   terracotta: plain('#985e44', 0.04),
   white_terracotta: plain('#d1b2a1', 0.03),
   orange_terracotta: plain('#a25426', 0.04),
@@ -318,7 +320,7 @@ export const TILE_NAMES: readonly string[] = [
 
 export function paintTile(name: string): Uint8ClampedArray {
   const painter = PAINTERS[name];
-  if (!painter) throw new Error(`Texture manquante : ${name}`);
+  if (!painter) throw new Error(`Missing texture: ${name}`);
   const tile = new Tile();
   painter(tile, new Rng(`tile/${name}`));
   return tile.rgba;

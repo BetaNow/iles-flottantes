@@ -82,7 +82,7 @@ function allocate(placed: Placed[], side: number, up: number): Grid {
   }
   const sx = x1 - x0 + 1, sy = y1 - y0 + 1, sz = z1 - z0 + 1;
   if (sx * sy * sz > MAX_CELLS) {
-    throw new Error("Cette île est trop grande pour le navigateur. Réduis le rayon, l'espacement ou le nombre d'îlots.");
+    throw new Error('This island is too large for the browser. Lower the radius, the spread or the number of islets.');
   }
   return new Grid(x0, y0, z0, sx, sy, sz);
 }

@@ -18,22 +18,22 @@ interface TreeSpec {
 }
 
 export const TREES: Record<TreeKind, TreeSpec> = {
-  oak: { label: 'Chêne', log: 'oak_log', leaves: 'oak_leaves', form: 'round', height: [4, 6], radius: 2.7, since: SINCE.base },
-  birch: { label: 'Bouleau', log: 'birch_log', leaves: 'birch_leaves', form: 'round', height: [6, 8], radius: 2.4, since: SINCE.base },
-  spruce: { label: 'Sapin', log: 'spruce_log', leaves: 'spruce_leaves', form: 'cone', height: [7, 10], radius: 2.9, since: SINCE.base },
-  dark_oak: { label: 'Chêne noir', log: 'dark_oak_log', leaves: 'dark_oak_leaves', form: 'umbrella', height: [5, 7], radius: 3.6, since: SINCE.base },
+  oak: { label: 'Oak', log: 'oak_log', leaves: 'oak_leaves', form: 'round', height: [4, 6], radius: 2.7, since: SINCE.base },
+  birch: { label: 'Birch', log: 'birch_log', leaves: 'birch_leaves', form: 'round', height: [6, 8], radius: 2.4, since: SINCE.base },
+  spruce: { label: 'Spruce', log: 'spruce_log', leaves: 'spruce_leaves', form: 'cone', height: [7, 10], radius: 2.9, since: SINCE.base },
+  dark_oak: { label: 'Dark Oak', log: 'dark_oak_log', leaves: 'dark_oak_leaves', form: 'umbrella', height: [5, 7], radius: 3.6, since: SINCE.base },
   acacia: { label: 'Acacia', log: 'acacia_log', leaves: 'acacia_leaves', form: 'flat', height: [5, 7], radius: 3.4, since: SINCE.base },
-  cherry: { label: 'Cerisier', log: 'cherry_log', leaves: 'cherry_leaves', form: 'umbrella', height: [5, 7], radius: 4, since: SINCE.v1_20 },
+  cherry: { label: 'Cherry', log: 'cherry_log', leaves: 'cherry_leaves', form: 'umbrella', height: [5, 7], radius: 4, since: SINCE.v1_20 },
   azalea: {
-    label: 'Azalée', log: 'oak_log', leaves: 'azalea_leaves', accent: { key: 'flowering_azalea_leaves', chance: 0.3 },
+    label: 'Azalea', log: 'oak_log', leaves: 'azalea_leaves', accent: { key: 'flowering_azalea_leaves', chance: 0.3 },
     form: 'round', height: [4, 5], radius: 2.8, since: SINCE.base,
   },
   crimson: {
-    label: 'Champignon carmin', log: 'crimson_stem', leaves: 'nether_wart_block', accent: { key: 'shroomlight', chance: 0.06 },
+    label: 'Crimson Fungus', log: 'crimson_stem', leaves: 'nether_wart_block', accent: { key: 'shroomlight', chance: 0.06 },
     form: 'fungus', height: [6, 9], radius: 3.2, since: SINCE.base,
   },
   warped: {
-    label: 'Champignon biscornu', log: 'warped_stem', leaves: 'warped_wart_block', accent: { key: 'shroomlight', chance: 0.06 },
+    label: 'Warped Fungus', log: 'warped_stem', leaves: 'warped_wart_block', accent: { key: 'shroomlight', chance: 0.06 },
     form: 'fungus', height: [6, 9], radius: 3.2, since: SINCE.base,
   },
 };

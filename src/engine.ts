@@ -39,7 +39,7 @@ export class Engine {
   export(format: ExportFormat, options: ExportOptions): Promise<Uint8Array<ArrayBuffer>> {
     return this.enqueue(async () => {
       const reply = await this.request({ type: 'export', format, options });
-      if (reply.type !== 'file') throw new Error('Réponse inattendue du générateur.');
+      if (reply.type !== 'file') throw new Error('Unexpected reply from the generator.');
       return reply.bytes;
     });
   }
@@ -53,7 +53,7 @@ export class Engine {
   private request(message: Request): Promise<Response> {
     return new Promise((resolve, reject) => {
       this.worker.onmessage = ({ data }: MessageEvent<Response>) => (data.type === 'error' ? reject(new Error(data.message)) : resolve(data));
-      this.worker.onerror = (e) => reject(new Error(e.message || "Le générateur s'est arrêté."));
+      this.worker.onerror = (e) => reject(new Error(e.message || 'The generator stopped.'));
       this.worker.postMessage(message);
     });
   }

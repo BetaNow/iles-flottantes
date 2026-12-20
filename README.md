@@ -1,43 +1,47 @@
-# Îles flottantes
+# Floating Islands
 
-Générateur d'îles flottantes pour Minecraft, dans le navigateur : réglages en direct, aperçu 3D, export pour Litematica.
+Floating island generator for Minecraft, in the browser: live settings, 3D preview, export to Litematica.
 
-**En ligne : https://betanow.github.io/iles-flottantes/**
+**Online: https://betanow.github.io/iles-flottantes/**
 
-## Lancer
+The page address holds the seed and every setting, so copying it shares the exact island on screen.
+
+## Importing into Litematica
+
+1. Pick your Minecraft version, then "Export .litematic".
+2. Put the file in the `schematics` folder of your Minecraft instance.
+3. In game, open the Litematica menu (`M`), choose "Load Schematics" and load the file.
+
+The placement origin is the middle of the main island, at shore level.
+The `.schem` format (Sponge v2) is for WorldEdit, FAWE or Axiom.
+
+## Running it locally
 
 ```bash
 npm install
 npm run dev
 ```
 
-`npm run build` produit une version statique dans `dist/`, à héberger où tu veux. Tout se calcule sur ta machine, il n'y a pas de serveur.
-Chaque envoi sur la branche `main` relance les tests, puis met la page en ligne à jour.
+`npm run build` writes a static version to `dist/`. Everything is computed on your machine, there is no server.
+Every push to `main` runs the tests, then updates the online page.
 
-## Importer dans Litematica
+## Layout
 
-1. Choisis ta version de Minecraft, puis « Exporter en .litematic ».
-2. Place le fichier dans le dossier `schematics` de ton instance Minecraft.
-3. En jeu : menu Litematica (touche `M`), « Load Schematics », puis charge le fichier.
-
-L'origine du placement est le centre de l'île principale, au niveau du rivage.
-Le format `.schem` (Sponge v2) sert à WorldEdit, FAWE ou Axiom.
-
-## Organisation
-
-| Fichier | Rôle |
+| File | Role |
 | --- | --- |
-| `src/core/shape.ts` | Contour, relief, dessous et position des pics |
-| `src/core/generate.ts` | Passage en blocs, roches, filons, végétation, îlots |
-| `src/core/trees.ts` | Arbres |
-| `src/core/blocks.ts` | Catalogue des blocs et de leurs propriétés |
-| `src/core/fields.ts` | Réglages affichés et leurs limites |
-| `src/core/presets.ts` | Styles prêts à l'emploi |
-| `src/core/export.ts`, `nbt.ts` | Écriture des fichiers `.litematic` et `.schem` |
-| `src/render/` | Textures peintes par le code, maillage, scène Three.js |
+| `src/core/shape.ts` | Coastline, relief, underside and spike placement |
+| `src/core/generate.ts` | Turning shapes into blocks: rock, veins, vegetation, islets |
+| `src/core/trees.ts` | Trees |
+| `src/core/blocks.ts` | Block catalogue and properties |
+| `src/core/fields.ts` | Settings shown in the panel, and their limits |
+| `src/core/presets.ts` | Ready-made styles |
+| `src/core/export.ts`, `nbt.ts` | Writing `.litematic` and `.schem` files |
+| `src/render/textures.ts` | Loading Minecraft's block textures |
+| `src/render/tiles.ts` | Painted look-alikes, used when those cannot be loaded |
+| `src/render/mesh.ts`, `scene.ts` | Meshing and Three.js scene |
 
-Pour ajouter un bloc : une ligne dans `blocks.ts`, et sa texture dans `render/tiles.ts`.
-Les textures sont originales, aucune ressource du jeu n'est incluse.
+To add a block: one line in `blocks.ts` and a look-alike in `tiles.ts`. If its texture file has another name or a
+biome tint, add it to `SPECIAL_TILES` in `textures.ts`.
 
 ## Tests
 
@@ -45,4 +49,12 @@ Les textures sont originales, aucune ressource du jeu n'est incluse.
 npm test
 ```
 
-Ils vérifient notamment que chaque île tient d'un seul tenant, que rien ne tomberait ou ne flotterait en jeu, et que les fichiers exportés redonnent exactement les mêmes blocs.
+Among other things, they check that every island is one solid piece, that nothing would fall or float in game, and
+that exported files give back exactly the same blocks.
+
+## Credits
+
+Minecraft's textures belong to Mojang and are not part of this repository: the page loads them from
+[misode/mcmeta](https://github.com/misode/mcmeta) when it opens.
+
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

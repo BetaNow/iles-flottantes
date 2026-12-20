@@ -1,7 +1,8 @@
 import { clampTo, type Choice, type Field, type FieldGroup } from './core/fields';
 import type { Params } from './core/params';
 import { existsIn, VERSIONS, type GameVersion } from './core/versions';
-import { paintTile, TILE } from './render/tiles';
+import { tilePixels } from './render/textures';
+import { TILE } from './render/tiles';
 
 type Child = Node | string;
 
@@ -24,7 +25,7 @@ export function swatch(tile: string): HTMLSpanElement {
   let url = tileImages.get(tile);
   if (!url) {
     const canvas = el('canvas', { width: String(TILE), height: String(TILE) });
-    canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(paintTile(tile)), TILE, TILE), 0, 0);
+    canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(tilePixels(tile)), TILE, TILE), 0, 0);
     url = canvas.toDataURL();
     tileImages.set(tile, url);
   }
@@ -69,7 +70,7 @@ function rangeControl(f: Extract<Field, { kind: 'range' }>, onChange: Change): C
   const id = `f-${f.key}`;
   const limits = { min: String(f.min), max: String(f.max), step: String(f.step ?? 1) };
   const slider = el('input', { type: 'range', id, ...limits });
-  const number = el('input', { type: 'number', 'aria-label': `${f.label}, valeur exacte`, ...limits });
+  const number = el('input', { type: 'number', 'aria-label': `${f.label}, exact value`, ...limits });
   const paint = (value: number) => slider.style.setProperty('--fill', `${((value - f.min) / (f.max - f.min)) * 100}%`);
   const commit = (value: number) => onChange({ [f.key]: clampTo(f, value) });
   slider.addEventListener('input', () => commit(slider.valueAsNumber));
@@ -127,12 +128,12 @@ function choiceControl(f: Extract<Field, { kind: 'choice' }>, onChange: Change):
       for (const { choice, option } of options) {
         const available = existsIn(choice, version);
         option.disabled = !available;
-        option.title = available ? choice.label : `${choice.label} : absent de Minecraft ${version.label}`;
+        option.title = available ? choice.label : `${choice.label}: not in Minecraft ${version.label}`;
         option.setAttribute('aria-pressed', String(choice === selected));
       }
       const missing = selected !== undefined && !existsIn(selected, version);
       button.classList.toggle('missing', missing);
-      button.title = missing ? `Absent de Minecraft ${version.label}` : '';
+      button.title = missing ? `Not in Minecraft ${version.label}` : '';
     },
   };
 }

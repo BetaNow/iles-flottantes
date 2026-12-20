@@ -92,7 +92,7 @@ describe('game versions', () => {
 
   it('refuses blocks the chosen version does not have', async () => {
     const pale = generate(params({ radius: 8, surface: 'pale_moss_block' }));
-    await expect(exportIsland(pale, 'litematic', { ...options, version: findVersion('1.20.1') })).rejects.toThrow(/Bloc de mousse pâle/);
+    await expect(exportIsland(pale, 'litematic', { ...options, version: findVersion('1.20.1') })).rejects.toThrow(/Pale Moss Block/);
     await expect(exportIsland(pale, 'litematic', options)).resolves.toBeInstanceOf(Uint8Array);
   });
 });

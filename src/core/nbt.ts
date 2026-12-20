@@ -52,7 +52,7 @@ class Writer {
 
   text(v: string): void {
     const encoded = modifiedUtf8(v);
-    if (encoded.length > 65535) throw new Error('Texte trop long pour un fichier NBT.');
+    if (encoded.length > 65535) throw new Error('Text too long for an NBT file.');
     const at = this.reserve(2);
     this.view.setUint16(at, encoded.length);
     this.raw(encoded);

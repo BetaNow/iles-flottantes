@@ -42,7 +42,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
       const buffers = [mesh.cubes, mesh.plants].flatMap((m) => [m.position.buffer, m.normal.buffer, m.tile.buffer, m.index.buffer]);
       reply({ type: 'island', island: { mesh, bounds, blocks, inventory: inventory(current) } }, buffers);
     } else {
-      if (!current) throw new Error("Aucune île à exporter pour l'instant.");
+      if (!current) throw new Error('There is no island to export yet.');
       const bytes = await exportIsland(current, data.format, data.options);
       reply({ type: 'file', bytes }, [bytes.buffer]);
     }

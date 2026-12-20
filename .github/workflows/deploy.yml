@@ -1,4 +1,4 @@
-name: Mise en ligne
+name: Deploy
 
 on:
   push:

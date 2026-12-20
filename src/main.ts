@@ -6,11 +6,12 @@ import { applyPreset, PRESETS } from './core/presets';
 import { DEFAULT_VERSION, findVersion } from './core/versions';
 import { Engine } from './engine';
 import { Scene, type View } from './render/scene';
+import { loadTextures } from './render/textures';
 import { buildSettings, el, swatch, versionSelect } from './ui';
 import type { GeneratedIsland } from './worker';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const integer = new Intl.NumberFormat('fr-FR');
+const integer = new Intl.NumberFormat('en-US');
 
 let params: Params = deserialize(location.hash.slice(1));
 let version = findVersion(DEFAULT_VERSION);
@@ -25,12 +26,16 @@ function announce(message: string, failed = false): void {
   status.classList.toggle('failed', failed);
 }
 
+// Swatches and scene both read the textures once, so they have to be there first.
+if (!await loadTextures()) $('textures-note').textContent = "Minecraft's textures could not be loaded, so the preview uses look-alikes.";
+
 const scene = new Scene($('view'));
 const engine = new Engine({
   onBusy: (busy) => document.body.classList.toggle('busy', busy),
   onIsland: (island) => {
     scene.show(island.mesh, island.bounds);
     showFacts(island);
+    $('loading').hidden = true;
     exportButtons.forEach((b) => { b.disabled = false; });
     announce('');
   },
@@ -86,11 +91,11 @@ select.addEventListener('change', () => {
 exportButtons.forEach((button) => {
   button.addEventListener('click', async () => {
     const format = button.dataset.export as ExportFormat;
-    const name = nameInput.value.trim() || 'Île flottante';
+    const name = nameInput.value.trim() || 'Floating Island';
     try {
-      const bytes = await engine.export(format, { name, author: 'Îles flottantes', version, now: Date.now() });
+      const bytes = await engine.export(format, { name, author: 'Floating Islands', version, now: Date.now() });
       download(bytes, `${fileName(name)}.${format}`);
-      announce(`${fileName(name)}.${format} téléchargé pour Minecraft ${version.label}.`);
+      announce(`${fileName(name)}.${format} downloaded for Minecraft ${version.label}.`);
     } catch (error) {
       announce((error as Error).message, true);
     }
@@ -99,7 +104,7 @@ exportButtons.forEach((button) => {
 
 function fileName(name: string): string {
   const plain = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  return plain.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'ile-flottante';
+  return plain.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'floating-island';
 }
 
 function download(bytes: Uint8Array<ArrayBuffer>, filename: string): void {
