@@ -86,6 +86,20 @@ summary:hover { background: var(--raised); }
 summary:focus-visible { outline-offset: -2px; }
 .fields { display: grid; gap: 13px; padding: 4px 20px 20px; }
 
+.build { border-top: 1px solid var(--line); }
+.build p { color: var(--muted); overflow-wrap: anywhere; }
+.build > * + * { margin-top: 10px; }
+#build-card > * + * { margin-top: 14px; }
+#build-name { display: block; color: var(--text); font-weight: 600; }
+#build-fields { display: grid; gap: 13px; }
+.build-actions { display: flex; gap: 6px; }
+
+#drop {
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px;
+  background: rgb(16 25 33 / 0.78); outline: 3px dashed var(--grass); outline-offset: -16px;
+  font-size: 24px; font-weight: 600; text-align: center; pointer-events: none;
+}
+
 /* --- Sliders ------------------------------------------------------------------------------- */
 .range { display: grid; grid-template-columns: 1fr auto; align-items: center; }
 .value { display: flex; align-items: baseline; }

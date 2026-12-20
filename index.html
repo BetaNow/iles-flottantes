@@ -36,6 +36,20 @@
           <h2 id="presets-title">Styles</h2>
           <div id="presets"></div>
         </section>
+        <section class="build" aria-labelledby="build-title">
+          <h2 id="build-title">Your build</h2>
+          <p id="build-empty">Drop a .litematic anywhere on this page to see it on the island, which adapts to it. The file stays on your computer.</p>
+          <div id="build-card" hidden>
+            <p><strong id="build-name"></strong><span id="build-facts"></span></p>
+            <div id="build-fields"></div>
+            <p id="build-note" hidden></p>
+          </div>
+          <div class="build-actions">
+            <button id="build-pick" type="button">Choose a file</button>
+            <button id="build-remove" type="button" hidden>Remove</button>
+          </div>
+          <input id="build-file" type="file" accept=".litematic" hidden />
+        </section>
         <div id="settings"></div>
         <details class="group">
           <summary>Blocks needed</summary>
@@ -58,6 +72,7 @@
         <p id="status" role="status"></p>
       </footer>
     </aside>
+    <div id="drop" hidden><p>Drop your .litematic to place it on the island</p></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -4,12 +4,16 @@ import { Noise } from './noise';
 import type { Params } from './params';
 import { hash3, hashString, Rng } from './random';
 import { buildShape, spikeSection, type IslandShape, type Spike } from './shape';
+import { ENCLOSED, OCCUPIED, type Site } from './site';
 import { growTree, treeMargin } from './trees';
 
 /** Above this, browsers start running out of memory while meshing. */
 export const MAX_CELLS = 120_000_000;
 
 const ROCK = 255;
+/** Cells the build fills, and the rooms it keeps below ground: the island leaves both alone. */
+const BUILD = 254;
+const ROOM = 253;
 
 interface Placed {
   shape: IslandShape;
@@ -26,10 +30,12 @@ export interface Island {
   blocks: number;
   /** True if something reached the border of the working box and may have been cut. */
   clipped: boolean;
+  /** Where the build's lowest corner goes. */
+  buildAt: { x: number; y: number; z: number } | null;
 }
 
-export function generate(p: Params): Island {
-  const placed = layOut(p);
+export function generate(p: Params, site?: Site): Island {
+  const placed = layOut(p, site);
   const trees = p.treeDensity > 0 ? treeMargin(p.tree, p.treeSize) : { side: 2, up: 3 };
   const grid = allocate(placed, trees.side, trees.up);
 
@@ -37,16 +43,39 @@ export function generate(p: Params): Island {
     fillColumns(grid, island, p);
     for (const spike of island.shape.spikes) fillSpike(grid, island, spike, p);
   }
+  const buildAt = site ? { x: site.x, y: placed[0]!.shape.ground + 1 - site.buried, z: site.z } : null;
+  if (site && buildAt) reserve(grid, site, buildAt, p);
   const exposed = paintRock(grid, placed, p);
   addOre(grid, exposed, p);
   supportFallingBlocks(grid);
-  for (const island of placed) decorate(grid, island, p);
-  return finish(grid);
+  for (const island of placed) decorate(grid, island, p, island === placed[0] ? site : undefined);
+  return finish(grid, buildAt);
+}
+
+/** Clears the ground where the build goes. Turf it covers becomes soil, as it would in the game. */
+function reserve(grid: Grid, site: Site, at: { x: number; y: number; z: number }, p: Params): void {
+  const soil = blockId(p.soil);
+  const turf = new Set(['grass_block', 'podzol', 'mycelium', 'crimson_nylium', 'warped_nylium'].map(blockId));
+  for (let y = 0, i = 0; y < site.sizeY; y++) {
+    for (let z = 0; z < site.sizeZ; z++) {
+      for (let x = 0; x < site.sizeX; x++, i++) {
+        const mark = site.marks[i];
+        if (mark !== OCCUPIED && mark !== ENCLOSED) continue;
+        // A build taller than the trees leaves the box; its last layer has to stay empty (see paintRock).
+        if (at.y + y >= grid.minY + grid.sizeY - 1) return;
+        grid.set(at.x + x, at.y + y, at.z + z, mark === OCCUPIED ? BUILD : ROOM);
+        const below = grid.get(at.x + x, at.y + y - 1, at.z + z);
+        if (turf.has(below)) grid.set(at.x + x, at.y + y - 1, at.z + z, soil);
+      }
+    }
+  }
 }
 
 /** The main island at the origin, then satellites on a loose spiral, never overlapping. */
-function layOut(p: Params): Placed[] {
-  const main = buildShape(p, p.radius, 1, `${p.seed}/0`);
+function layOut(p: Params, site?: Site): Placed[] {
+  const main = buildShape(p, p.radius, 1, `${p.seed}/0`, site);
+  // Upper floors may reach further out than the land below them.
+  if (site) main.extent = Math.max(main.extent, site.reach);
   const placed: Placed[] = [{ shape: main, seed: `${p.seed}/0`, x: 0, y: 0, z: 0 }];
   const rng = new Rng(`${p.seed}/archipelago`);
   const turn = rng.range(0, Math.PI * 2);
@@ -157,7 +186,8 @@ function paintRock(grid: Grid, placed: Placed[], p: Params): number[] {
     const noise = new Noise(`${seed}/rock`);
     const salt = hashString(`${seed}/dither`);
     const hx = (shape.heart % shape.size) - shape.half, hz = Math.floor(shape.heart / shape.size) - shape.half;
-    const start = grid.index(x + hx, y + shape.top[shape.heart]!, z + hz);
+    let start = grid.index(x + hx, y + shape.top[shape.heart]!, z + hz);
+    if (data[start]! >= ROOM && data[start] !== ROCK) start = grid.index(x + hx, y + shape.bottom[shape.heart]!, z + hz);
     const span = Math.max(1, -shape.minY);
     let length = 0;
     stack[length++] = start;
@@ -212,7 +242,7 @@ function supportFallingBlocks(grid: Grid): void {
   const { data, layer } = grid;
   for (let i = layer; i < data.length; i++) {
     const solid = solidFor[data[i]!]!;
-    if (solid && data[i - layer] === AIR) data[i] = solid;
+    if (solid && (data[i - layer] === AIR || data[i - layer] === ROOM)) data[i] = solid;
   }
 }
 
@@ -225,7 +255,7 @@ const PLANTS: Record<Flora, { low: string[]; flowers: string[] }> = {
   warped: { low: ['warped_roots'], flowers: ['warped_fungus'] },
 };
 
-function decorate(grid: Grid, island: Placed, p: Params): void {
+function decorate(grid: Grid, island: Placed, p: Params, site?: Site): void {
   const { shape, seed, x, y, z } = island;
   if (p.treeDensity > 0) plantTrees(grid, island, p);
 
@@ -235,8 +265,8 @@ function decorate(grid: Grid, island: Placed, p: Params): void {
   forEachColumn(shape, (i, lx, lz) => {
     const roll = rng.next(), flowerRoll = rng.next(), kind = rng.next(), tall = rng.next();
     const gx = x + lx, gy = y + shape.top[i]!, gz = z + lz;
-    const flora = STATES[grid.get(gx, gy, gz)]!.flora;
-    if (!flora || grid.get(gx, gy + 1, gz) !== AIR) return;
+    const flora = STATES[grid.get(gx, gy, gz)]?.flora;
+    if (!flora || grid.get(gx, gy + 1, gz) !== AIR || (site && isRoofed(site, gx, gz))) return;
     const { low, flowers } = PLANTS[flora];
     // Flowers gather in patches of one kind.
     const patch = noise.noise2(lx / 6, lz / 6) * 0.5 + 0.5;
@@ -257,17 +287,26 @@ function decorate(grid: Grid, island: Placed, p: Params): void {
   if (p.dripstoneTips) hangDripstone(grid, island);
 }
 
+/** True where the build has a block at any height: nothing grows indoors. */
+function isRoofed(site: Site, x: number, z: number): boolean {
+  const i = x - site.x, j = z - site.z;
+  return i >= 0 && j >= 0 && i < site.sizeX && j < site.sizeZ && site.roofed[j * site.sizeX + i] === 1;
+}
+
 function plantTrees(grid: Grid, { shape, seed, x, y, z }: Placed, p: Params): void {
   const rng = new Rng(`${seed}/trees`);
   const spacing = lerp(17, 4.5, p.treeDensity / 100) * Math.max(0.8, p.treeSize);
   const stems: { x: number; z: number }[] = [];
   const turfToDirt = new Set([blockId('grass_block'), blockId('podzol'), blockId('mycelium')]);
   const tries = Math.ceil((shape.area / (spacing * spacing)) * 5);
+  // Far enough from the build for a full canopy.
+  const clearance = treeMargin(p.tree, p.treeSize).side * 0.6 + 1;
   for (let t = 0; t < tries; t++) {
     const i = rng.int(0, shape.size - 1), j = rng.int(0, shape.size - 1);
     const gap = spacing * rng.range(0.75, 1.35);
     const c = j * shape.size + i;
     if (!shape.mask[c] || shape.edge[c]! < Math.min(3, 1.5 + p.treeSize)) continue;
+    if (shape.toBuild && shape.toBuild[c]! < clearance) continue;
     const h = shape.top[c]!;
     const slope = Math.max(...[c - 1, c + 1, c - shape.size, c + shape.size].map((n) => Math.abs(shape.top[n]! - h)));
     if (slope > 1 || stems.some((s) => Math.hypot(s.x - i, s.z - j) < gap)) continue;
@@ -319,8 +358,9 @@ function hangDripstone(grid: Grid, { shape, seed, x, y, z }: Placed): void {
 }
 
 /** Crops the box to its content and counts blocks. */
-function finish(grid: Grid): Island {
+function finish(grid: Grid, buildAt: Island['buildAt']): Island {
   const { data, sizeX, sizeY, sizeZ, layer } = grid;
+  if (buildAt) for (let i = 0; i < data.length; i++) if (data[i] === BUILD || data[i] === ROOM) data[i] = AIR;
   let x0 = sizeX, y0 = sizeY, z0 = sizeZ, x1 = -1, y1 = -1, z1 = -1, blocks = 0;
   const counts = new Uint32Array(STATES.length);
   for (let i = 0, y = 0; y < sizeY; y++) {
@@ -347,7 +387,7 @@ function finish(grid: Grid): Island {
     }
   }
   const clipped = x0 === 0 || y0 === 0 || z0 === 0 || x1 === sizeX - 1 || y1 === sizeY - 1 || z1 === sizeZ - 1;
-  return { grid: out, counts, blocks, clipped };
+  return { grid: out, counts, blocks, clipped, buildAt };
 }
 
 function forEachColumn(shape: IslandShape, visit: (index: number, x: number, z: number) => void): void {

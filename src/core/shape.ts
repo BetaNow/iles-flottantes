@@ -1,6 +1,7 @@
 import { Noise } from './noise';
 import type { Params } from './params';
 import { Rng } from './random';
+import type { Site } from './site';
 
 /** One stalactite: a tapering cone hanging from the underside, in island-local coordinates. */
 export interface Spike {
@@ -36,6 +37,10 @@ export interface IslandShape {
   maxY: number;
   /** Map index of the most inland column. */
   heart: number;
+  /** Surface height under the build, if there is one. */
+  ground: number;
+  /** Distance from each column to the build's outline, zero underneath it. */
+  toBuild: Float32Array | null;
 }
 
 /** Axis column and radius of a spike, `k` going from 0 at its base to 1 at its tip. */
@@ -53,17 +58,20 @@ const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smoothstep = (v: number) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-export function buildShape(p: Params, radius: number, scale: number, seed: string): IslandShape {
+export function buildShape(p: Params, radius: number, scale: number, seed: string, site?: Site): IslandShape {
   const rng = new Rng(`${seed}/shape`);
   const noise = new Noise(`${seed}/noise`);
   const irregularity = p.irregularity / 100;
   const detail = p.coastDetail / 100;
   const stretch = Math.sqrt(1 + (p.stretch / 100) * 1.5);
 
-  const half = Math.ceil(radius * stretch * (1 + irregularity * 0.45 + detail * 0.16) + radius * irregularity * 0.35) + 4;
+  let half = Math.ceil(radius * stretch * (1 + irregularity * 0.45 + detail * 0.16) + radius * irregularity * 0.35) + 4;
+  if (site) half = Math.max(half, Math.ceil(site.reach + site.margin * 1.6) + 6);
   const size = half * 2 + 1;
   const mask = coastline(noise, rng.range(0, Math.PI * 2), { size, half, radius, stretch, irregularity, detail });
-  cleanMask(mask, size, half);
+  const near = site && { base: distanceTo(site.base, site, size, half), cover: distanceTo(site.cover, site, size, half) };
+  if (site && near) joinSite(mask, noise, near.base, site.margin, { size, half, irregularity, detail });
+  else cleanMask(mask, size, half * size + half);
 
   const edge = distanceToShore(mask, size);
   let maxEdge = 1, heart = half * size + half, area = 0, extent = 0;
@@ -76,8 +84,10 @@ export function buildShape(p: Params, radius: number, scale: number, seed: strin
   // Blurring hides the hard creases a raw distance field has along its ridge lines.
   const inland = blur(edge.map((e) => e / maxEdge), mask, size, Math.max(1, Math.round(maxEdge * 0.12)));
 
-  const top = relief(p, noise, { mask, edge, size, half, maxEdge, radius, scale });
-  const bottom = underside(p, noise, { mask, inland, top, size, half, scale });
+  const { top, ground } = relief(p, noise, { mask, edge, size, half, maxEdge, radius, scale, near });
+  // Three layers of island always remain below the deepest layer of the build.
+  const support = site && near && { distance: near.base, y: ground - site.buried - 2 };
+  const bottom = underside(p, noise, { mask, inland, top, size, half, scale, support });
   const spikes = placeSpikes(p, rng, { mask, edge, inland, bottom, size, half, scale, maxEdge, area, heart });
 
   let minY = 0, maxY = 0;
@@ -87,7 +97,46 @@ export function buildShape(p: Params, radius: number, scale: number, seed: strin
     maxY = Math.max(maxY, top[i]!);
   }
   for (const s of spikes) minY = Math.min(minY, s.yBase - Math.ceil(s.length));
-  return { size, half, mask, edge, top, bottom, spikes, extent, area, minY, maxY, heart };
+  return { size, half, mask, edge, top, bottom, spikes, extent, area, minY, maxY, heart, ground, toBuild: near?.cover ?? null };
+}
+
+/** Distance from every column of the map to the nearest one set in a site plan. */
+function distanceTo(plan: Uint8Array, site: Site, size: number, half: number): Float32Array {
+  const away = new Uint8Array(size * size).fill(1);
+  for (let z = 0; z < site.sizeZ; z++) {
+    for (let x = 0; x < site.sizeX; x++) {
+      if (plan[z * site.sizeX + x]) away[(z + site.z + half) * size + x + site.x + half] = 0;
+    }
+  }
+  return distanceToShore(away, size);
+}
+
+/** Adds land around the build's base, widening it until separate buildings share one island. */
+function joinSite(
+  mask: Uint8Array, noise: Noise, toBase: Float32Array, margin: number,
+  o: { size: number; half: number; irregularity: number; detail: number },
+): void {
+  const own = mask.slice();
+  let anchor = -1, best = Infinity;
+  for (let i = 0; i < mask.length; i++) {
+    if (toBase[i] !== 0) continue;
+    const d = Math.hypot((i % o.size) - o.half, Math.floor(i / o.size) - o.half);
+    if (d < best) { best = d; anchor = i; }
+  }
+  const wave = margin + 9;
+  for (let extra = 0; extra < 120; extra += 3) {
+    for (let j = 2; j < o.size - 2; j++) {
+      for (let i = 2; i < o.size - 2; i++) {
+        const c = j * o.size + i, x = i - o.half, z = j - o.half;
+        const wobble = 1 + o.irregularity * 0.7 * noise.fbm2(x / wave + 11, z / wave + 71, 2)
+          + o.detail * 0.35 * noise.noise2(x / 6 - 37, z / 6 + 5);
+        mask[c] = own[c] || toBase[c]! <= Math.max(2.5, margin * wobble) + extra ? 1 : 0;
+      }
+    }
+    cleanMask(mask, o.size, anchor);
+    if (toBase.every((d, i) => d > 0 || mask[i] === 1)) break;
+  }
+  for (let i = 0; i < mask.length; i++) if (toBase[i]! < 2) mask[i] = 1;
 }
 
 interface CoastOptions {
@@ -117,7 +166,7 @@ function coastline(noise: Noise, angle: number, o: CoastOptions): Uint8Array {
 }
 
 /** Removes one-block nubs and notches, detached crumbs and inner holes. */
-function cleanMask(mask: Uint8Array, size: number, half: number): void {
+function cleanMask(mask: Uint8Array, size: number, heart: number): void {
   for (let pass = 0; pass < 2; pass++) {
     const before = mask.slice();
     for (let j = 1; j < size - 1; j++) {
@@ -130,7 +179,6 @@ function cleanMask(mask: Uint8Array, size: number, half: number): void {
       }
     }
   }
-  const heart = half * size + half;
   for (const o of [0, 1, -1, size, -size]) mask[heart + o] = 1;
   const land = flood(mask, size, heart, 1);
   for (let i = 0; i < mask.length; i++) mask[i] = land[i]!;
@@ -200,9 +248,10 @@ function blur(values: Float32Array, mask: Uint8Array, size: number, radius: numb
 
 interface ReliefOptions {
   mask: Uint8Array; edge: Float32Array; size: number; half: number; maxEdge: number; radius: number; scale: number;
+  near?: { base: Float32Array; cover: Float32Array };
 }
 
-function relief(p: Params, noise: Noise, o: ReliefOptions): Int16Array {
+function relief(p: Params, noise: Noise, o: ReliefOptions): { top: Int16Array; ground: number } {
   const wave = Math.max(5, o.radius * lerp(0.35, 1.7, p.hillScale / 100));
   const raw = new Float32Array(o.mask.length);
   let lo = Infinity, hi = -Infinity;
@@ -225,13 +274,28 @@ function relief(p: Params, noise: Noise, o: ReliefOptions): Int16Array {
     h -= drop * (1 - Math.min(1, e / (drop * 1.6 + 0.01))) ** 2;
     top[i] = Math.round(h);
   }
+  const ground = o.near ? level(top, o.mask, o.near, 4 + hill * 1.2) : 0;
   for (let pass = 0; pass < (p.terrace > 1 ? 3 : 1); pass++) median(top, o.mask, o.size);
   despeckle(top, o.mask, o.size, 2);
-  return top;
+  if (o.near) for (let i = 0; i < top.length; i++) if (o.mask[i] && o.near.cover[i]! <= 2) top[i] = ground;
+  return { top, ground };
+}
+
+/** Flattens the land under the build at its average height, easing back into the hills around it. */
+function level(top: Int16Array, mask: Uint8Array, near: { base: Float32Array; cover: Float32Array }, ease: number): number {
+  let sum = 0, count = 0;
+  for (let i = 0; i < top.length; i++) if (mask[i] && near.base[i] === 0) { sum += top[i]!; count++; }
+  const ground = Math.round(sum / Math.max(1, count));
+  for (let i = 0; i < top.length; i++) {
+    if (mask[i]) top[i] = Math.round(lerp(ground, top[i]!, smoothstep((near.cover[i]! - 2) / ease)));
+  }
+  return ground;
 }
 
 interface UndersideOptions {
   mask: Uint8Array; inland: Float32Array; top: Int16Array; size: number; half: number; scale: number;
+  /** Height the underside must reach below the build, easing off with distance. */
+  support?: { distance: Float32Array; y: number };
 }
 
 function underside(p: Params, noise: Noise, o: UndersideOptions): Int16Array {
@@ -250,6 +314,10 @@ function underside(p: Params, noise: Noise, o: UndersideOptions): Int16Array {
     bottom[i] = Math.min(-Math.round(Math.max(1, lip + body)), o.top[i]! - 1);
   }
   despeckle(bottom, o.mask, o.size, 1);
+  if (o.support) {
+    const { distance, y } = o.support;
+    for (let i = 0; i < bottom.length; i++) if (o.mask[i]) bottom[i] = Math.min(bottom[i]!, y + Math.floor(distance[i]! * 1.3));
+  }
   // Each column must share at least one layer with its neighbours, or steep hills would tear apart.
   const limit = bottom.slice();
   for (let i = 0; i < bottom.length; i++) {

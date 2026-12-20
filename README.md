@@ -6,6 +6,17 @@ Floating island generator for Minecraft, in the browser: live settings, 3D previ
 
 The page address holds the seed and every setting, so copying it shares the exact island on screen.
 
+## Trying your own build on an island
+
+Drop a `.litematic` anywhere on the page. It is shown with its real block shapes, and the island adapts: land under its
+whole base, level ground, no trees in the way, and enough rock below. The ground level is guessed from its
+foundations; "Layers below ground" corrects it. The file is read in the browser and never uploaded.
+
+The exported file holds the island and the build together, chests, signs and paintings included, and keeps the
+Minecraft version of the build. Untick "Include it in the export" to get the island alone.
+
+Not shown: banner patterns, sign text, paintings and other entities, and water inside waterlogged blocks. They are still exported.
+
 ## Importing into Litematica
 
 1. Pick your Minecraft version, then "Export .litematic".
@@ -35,8 +46,10 @@ Every push to `main` runs the tests, then updates the online page.
 | `src/core/blocks.ts` | Block catalogue and properties |
 | `src/core/fields.ts` | Settings shown in the panel, and their limits |
 | `src/core/presets.ts` | Ready-made styles |
+| `src/core/schematic.ts`, `site.ts` | Reading a `.litematic`, and what the island must do to hold it |
 | `src/core/export.ts`, `nbt.ts` | Writing `.litematic` and `.schem` files |
-| `src/render/textures.ts` | Loading Minecraft's block textures |
+| `src/render/textures.ts`, `mcmeta.ts` | Loading Minecraft's block textures |
+| `src/render/shapes.ts`, `special.ts`, `buildmesh.ts` | Shapes of any Minecraft block, for dropped builds |
 | `src/render/tiles.ts` | Painted look-alikes, used when those cannot be loaded |
 | `src/render/mesh.ts`, `scene.ts` | Meshing and Three.js scene |
 
@@ -54,7 +67,7 @@ that exported files give back exactly the same blocks.
 
 ## Credits
 
-Minecraft's textures belong to Mojang and are not part of this repository: the page loads them from
+Minecraft's textures and block shapes belong to Mojang and are not part of this repository: the page loads them from
 [misode/mcmeta](https://github.com/misode/mcmeta) when it opens.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

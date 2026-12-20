@@ -1,7 +1,7 @@
 import { clampTo, type Choice, type Field, type FieldGroup } from './core/fields';
 import type { Params } from './core/params';
 import { existsIn, VERSIONS, type GameVersion } from './core/versions';
-import { tilePixels } from './render/textures';
+import { blockPixels, tilePixels } from './render/textures';
 import { TILE } from './render/tiles';
 
 type Child = Node | string;
@@ -20,12 +20,12 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 
 const tileImages = new Map<string, string>();
 
-/** Block texture as a small pixel-art square. */
+/** One of our tiles, or any `block/…` texture of the game, as a small pixel-art square. */
 export function swatch(tile: string): HTMLSpanElement {
   let url = tileImages.get(tile);
   if (!url) {
     const canvas = el('canvas', { width: String(TILE), height: String(TILE) });
-    canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(tilePixels(tile)), TILE, TILE), 0, 0);
+    canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(tile.includes('/') ? blockPixels(tile) ?? tilePixels('stone') : tilePixels(tile)), TILE, TILE), 0, 0);
     url = canvas.toDataURL();
     tileImages.set(tile, url);
   }
@@ -67,23 +67,34 @@ function buildControl(field: Field, onChange: Change): Control {
 }
 
 function rangeControl(f: Extract<Field, { kind: 'range' }>, onChange: Change): Control {
-  const id = `f-${f.key}`;
+  const { node, set } = slider(`f-${f.key}`, f, (value) => onChange({ [f.key]: value }));
+  return { node, sync: (params) => set(params[f.key]) };
+}
+
+export interface SliderOptions {
+  label: string;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+}
+
+/** A slider paired with a number field for exact values. */
+export function slider(id: string, f: SliderOptions, onInput: (value: number) => void): { node: HTMLElement; set(value: number): void } {
   const limits = { min: String(f.min), max: String(f.max), step: String(f.step ?? 1) };
-  const slider = el('input', { type: 'range', id, ...limits });
+  const track = el('input', { type: 'range', id, ...limits });
   const number = el('input', { type: 'number', 'aria-label': `${f.label}, exact value`, ...limits });
-  const paint = (value: number) => slider.style.setProperty('--fill', `${((value - f.min) / (f.max - f.min)) * 100}%`);
-  const commit = (value: number) => onChange({ [f.key]: clampTo(f, value) });
-  slider.addEventListener('input', () => commit(slider.valueAsNumber));
-  number.addEventListener('change', () => commit(Number.isFinite(number.valueAsNumber) ? number.valueAsNumber : slider.valueAsNumber));
+  const commit = (value: number) => onInput(clampTo(f, value));
+  track.addEventListener('input', () => commit(track.valueAsNumber));
+  number.addEventListener('change', () => commit(Number.isFinite(number.valueAsNumber) ? number.valueAsNumber : track.valueAsNumber));
   return {
     node: el('div', { class: 'range' },
       el('label', { for: id }, f.label),
       el('span', { class: 'value' }, number, el('span', { class: 'unit' }, f.unit ?? '')),
-      slider),
-    sync(params) {
-      const value = params[f.key];
-      slider.value = number.value = String(value);
-      paint(value);
+      track),
+    set(value) {
+      track.value = number.value = String(value);
+      track.style.setProperty('--fill', `${((value - f.min) / (f.max - f.min || 1)) * 100}%`);
     },
   };
 }
@@ -139,12 +150,14 @@ function choiceControl(f: Extract<Field, { kind: 'choice' }>, onChange: Change):
 }
 
 function toggleControl(f: Extract<Field, { kind: 'toggle' }>, onChange: Change): Control {
+  const { node, set } = toggle(f.label, (checked) => onChange({ [f.key]: checked }));
+  return { node, sync: (params) => set(params[f.key]) };
+}
+
+export function toggle(label: string, onInput: (checked: boolean) => void): { node: HTMLElement; set(checked: boolean): void } {
   const input = el('input', { type: 'checkbox' });
-  input.addEventListener('change', () => onChange({ [f.key]: input.checked }));
-  return {
-    node: el('label', { class: 'toggle' }, input, el('span', {}, f.label)),
-    sync(params) { input.checked = params[f.key]; },
-  };
+  input.addEventListener('change', () => onInput(input.checked));
+  return { node: el('label', { class: 'toggle' }, input, el('span', {}, label)), set(checked) { input.checked = checked; } };
 }
 
 export function versionSelect(selected: string): HTMLSelectElement {

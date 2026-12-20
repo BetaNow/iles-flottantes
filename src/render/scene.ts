@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { UV_STEPS, type BuildMesh } from './buildmesh';
 import type { IslandMesh, MeshData } from './mesh';
 import { tilePixels } from './textures';
 import { TILE, TILE_NAMES } from './tiles';
@@ -12,7 +13,7 @@ export interface Bounds {
 /** What the camera needs to frame an island: its middle, and a sample of its surface around it. */
 interface Frame {
   center: THREE.Vector3;
-  outline: Float32Array;
+  outline: number[];
 }
 
 export type View = 'front' | 'top' | 'below';
@@ -32,6 +33,9 @@ export class Scene {
   private readonly cubes: THREE.Mesh;
   private readonly plants: THREE.Mesh;
   private frame: Frame | null = null;
+  /** The user's build, drawn in its own coordinates and moved onto the island. */
+  private build: THREE.Group | null = null;
+  private buildTiles: THREE.DataArrayTexture | null = null;
   private queued = false;
 
   constructor(private readonly host: HTMLElement) {
@@ -42,9 +46,9 @@ export class Scene {
     this.renderer.shadowMap.autoUpdate = false;
     host.append(this.renderer.domElement);
 
-    const tiles = tileArray(this.renderer.capabilities.getMaxAnisotropy());
-    this.cubes = new THREE.Mesh(new THREE.BufferGeometry(), blockMaterial(tiles, false));
-    this.plants = new THREE.Mesh(new THREE.BufferGeometry(), blockMaterial(tiles, true));
+    const tiles = tileArray(TILE_NAMES.map(tilePixels), this.renderer.capabilities.getMaxAnisotropy());
+    this.cubes = new THREE.Mesh(new THREE.BufferGeometry(), blockMaterial(tiles, {}));
+    this.plants = new THREE.Mesh(new THREE.BufferGeometry(), blockMaterial(tiles, { side: THREE.DoubleSide, alphaTest: 0.4 }));
     this.cubes.castShadow = this.cubes.receiveShadow = this.plants.receiveShadow = true;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
@@ -64,12 +68,48 @@ export class Scene {
     this.resize();
   }
 
-  show(mesh: IslandMesh, bounds: Bounds): void {
+  /** Replaces the build. It stays hidden until `show` says where the island holds it. */
+  setBuild(mesh: BuildMesh | null, pixels: Uint8ClampedArray[]): void {
+    this.build?.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.geometry.dispose();
+      (child.material as THREE.Material).dispose();
+      child.customDepthMaterial?.dispose();
+    });
+    if (this.build) this.scene.remove(this.build);
+    this.buildTiles?.dispose();
+    this.build = this.buildTiles = null;
+    if (!mesh) return;
+
+    const tiles = tileArray(pixels, this.renderer.capabilities.getMaxAnisotropy());
+    const solid = new THREE.Mesh(new THREE.BufferGeometry(), blockMaterial(tiles, { alphaTest: 0.4 }, 1 / UV_STEPS));
+    const glass = new THREE.Mesh(new THREE.BufferGeometry(), blockMaterial(tiles, { transparent: true, depthWrite: false }, 1 / UV_STEPS));
+    // Flowers, fences and ladders cast the shadow of their pixels, not of their whole faces.
+    solid.customDepthMaterial = readTiles(new THREE.MeshDepthMaterial({ alphaTest: 0.4 }), tiles, 1 / UV_STEPS);
+    solid.castShadow = solid.receiveShadow = glass.receiveShadow = true;
+    fill(solid, mesh.solid);
+    fill(glass, mesh.glass);
+    this.build = new THREE.Group().add(solid, glass);
+    this.build.visible = false;
+    this.buildTiles = tiles;
+    this.scene.add(this.build);
+  }
+
+  show(mesh: IslandMesh, bounds: Bounds, buildAt: { x: number; y: number; z: number } | null): void {
     fill(this.cubes, mesh.cubes);
     fill(this.plants, mesh.plants);
+    if (this.build) {
+      this.build.visible = buildAt !== null;
+      if (buildAt) this.build.position.set(buildAt.x, buildAt.y, buildAt.z);
+    }
     const min = new THREE.Vector3(...bounds.min), size = new THREE.Vector3(...bounds.size);
     const sphere = new THREE.Box3(min, min.clone().add(size)).getBoundingSphere(new THREE.Sphere());
-    const frame: Frame = { center: sphere.center, outline: outline(mesh.cubes.position, sphere.center) };
+    const surfaces: [Float32Array, THREE.Vector3][] = [[mesh.cubes.position, sphere.center]];
+    if (this.build?.visible) {
+      const shape = (this.build.children[0] as THREE.Mesh).geometry.getAttribute('position').array as Float32Array;
+      surfaces.push([shape, sphere.center.clone().sub(this.build.position)]);
+    }
+    const frame: Frame = { center: sphere.center, outline: surfaces.flatMap(([points, center]) => outline(points, center)) };
 
     const previous = this.frame;
     this.frame = frame;
@@ -143,13 +183,13 @@ export class Scene {
 }
 
 /** Keeps a few thousand vertices at most: plenty to find the silhouette. */
-function outline(position: Float32Array, center: THREE.Vector3): Float32Array {
+function outline(position: Float32Array, center: THREE.Vector3): number[] {
   const vertices = position.length / 3, step = Math.max(1, Math.floor(vertices / 6000));
   const out: number[] = [];
   for (let v = 0; v < vertices; v += step) {
     out.push(position[v * 3]! - center.x, position[v * 3 + 1]! - center.y, position[v * 3 + 2]! - center.z);
   }
-  return Float32Array.from(out);
+  return out;
 }
 
 function fill(mesh: THREE.Mesh, data: MeshData): void {
@@ -163,17 +203,17 @@ function fill(mesh: THREE.Mesh, data: MeshData): void {
   mesh.frustumCulled = false;
 }
 
-function tileArray(anisotropy: number): THREE.DataArrayTexture {
+/** One 16×16 layer per tile, so that textures never bleed into each other. */
+function tileArray(tiles: readonly Uint8ClampedArray[], anisotropy: number): THREE.DataArrayTexture {
   const row = TILE * 4;
-  const pixels = new Uint8Array(TILE_NAMES.length * TILE * row);
-  TILE_NAMES.forEach((name, layer) => {
-    const tile = tilePixels(name);
+  const pixels = new Uint8Array(tiles.length * TILE * row);
+  tiles.forEach((tile, layer) => {
     // Tiles come top row first, textures are read bottom row first.
     for (let y = 0; y < TILE; y++) {
       pixels.set(tile.subarray(y * row, (y + 1) * row), (layer * TILE + TILE - 1 - y) * row);
     }
   });
-  const texture = new THREE.DataArrayTexture(pixels, TILE, TILE, TILE_NAMES.length);
+  const texture = new THREE.DataArrayTexture(pixels, TILE, TILE, tiles.length);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -184,13 +224,17 @@ function tileArray(anisotropy: number): THREE.DataArrayTexture {
 }
 
 /** Three's Lambert shading, fed by the tile array and the baked ambient occlusion. */
-function blockMaterial(tiles: THREE.DataArrayTexture, cutout: boolean): THREE.MeshLambertMaterial {
-  const material = new THREE.MeshLambertMaterial(cutout ? { side: THREE.DoubleSide, alphaTest: 0.4 } : {});
+function blockMaterial(tiles: THREE.DataArrayTexture, options: THREE.MeshLambertMaterialParameters, uvScale = 1): THREE.MeshLambertMaterial {
+  return readTiles(new THREE.MeshLambertMaterial(options), tiles, uvScale);
+}
+
+/** Makes a built-in material take its color from the `tile` attribute. */
+function readTiles<T extends THREE.Material>(material: T, tiles: THREE.DataArrayTexture, uvScale: number): T {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.tiles = { value: tiles };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 tile;\nvarying vec4 vTile;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTile = tile;');
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvTile = vec4(tile.xy * ${uvScale.toFixed(8)}, tile.zw);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform highp sampler2DArray tiles;\nvarying vec4 vTile;')
       .replace('#include <map_fragment>', [
@@ -198,5 +242,7 @@ function blockMaterial(tiles: THREE.DataArrayTexture, cutout: boolean): THREE.Me
         'diffuseColor.rgb *= mix(0.42, 1.0, vTile.w / 3.0);',
       ].join('\n'));
   };
+  // Materials that differ only by this scale would otherwise share one compiled program.
+  material.customProgramCacheKey = () => `tiles/${uvScale}`;
   return material;
 }

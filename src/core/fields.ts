@@ -127,7 +127,12 @@ export function deserialize(text: string): Params {
   return out as unknown as Params;
 }
 
-export function clampTo(f: Extract<Field, { kind: 'range' }>, value: number): number {
+/** Nearest value the setting accepts. */
+export function clampParam(key: KeysOf<number>, value: number): number {
+  return clampTo(FIELDS.find((f) => f.key === key) as Extract<Field, { kind: 'range' }>, value);
+}
+
+export function clampTo(f: { min: number; max: number; step?: number }, value: number): number {
   const step = f.step ?? 1;
   const snapped = f.min + Math.round((value - f.min) / step) * step;
   return Number(Math.min(f.max, Math.max(f.min, snapped)).toFixed(2));

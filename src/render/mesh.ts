@@ -7,7 +7,7 @@ export interface MeshData {
   position: Float32Array<ArrayBuffer>;
   normal: Int8Array<ArrayBuffer>;
   /** Per vertex: u, v, texture layer, ambient light (0 dark to 3 open). */
-  tile: Uint8Array<ArrayBuffer>;
+  tile: Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>;
   index: Uint32Array<ArrayBuffer>;
 }
 
@@ -16,21 +16,28 @@ export interface IslandMesh {
   plants: MeshData;
 }
 
-type Vec = readonly [number, number, number];
+export type Vec = readonly [number, number, number];
 
-class Builder {
+export class Builder {
   private position = new Float32Array(3 * 4096);
   private normal = new Int8Array(4 * 4096);
-  private tile = new Uint8Array(4 * 4096);
+  private tile: Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>;
   private index = new Uint32Array(6 * 1024);
   private vertices = 0;
   private indices = 0;
+
+  /** Whole texture coordinates fit in bytes; finer ones need `Uint16Array`. */
+  constructor(private readonly Tile: typeof Uint8Array | typeof Uint16Array = Uint8Array) {
+    this.tile = new Tile(4 * 4096);
+  }
+
+  get quads(): number { return this.indices / 6; }
 
   vertex(x: number, y: number, z: number, n: Vec, u: number, v: number, layer: number, light: number): void {
     if ((this.vertices + 1) * 4 > this.tile.length) {
       this.position = grow(this.position, new Float32Array(this.position.length * 2));
       this.normal = grow(this.normal, new Int8Array(this.normal.length * 2));
-      this.tile = grow(this.tile, new Uint8Array(this.tile.length * 2));
+      this.tile = grow(this.tile, new this.Tile(this.tile.length * 2));
     }
     const p = this.vertices * 3, q = this.vertices * 4;
     this.position[p] = x; this.position[p + 1] = y; this.position[p + 2] = z;

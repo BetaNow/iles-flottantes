@@ -1,17 +1,5 @@
+import { fromMirror } from './mcmeta';
 import { paintTile, TILE } from './tiles';
-
-/**
- * The game's own block textures. They belong to Mojang, so this project stores none of them: the page reads
- * the block atlas that misode/mcmeta publishes for each version. Without it, the painted look-alikes are used.
- */
-const ATLAS = 'misode/mcmeta@1.21.11-atlas/blocks';
-const HOSTS = [
-  `https://cdn.jsdelivr.net/gh/${ATLAS}`,
-  `https://raw.githubusercontent.com/${ATLAS.replace('@', '/')}`,
-];
-/** The first host is cached for a year, so it gets a short lead; the second steps in when it is slow or down. */
-const HEAD_START_MS = 700;
-const GIVE_UP_MS = 9000;
 
 type Rgb = readonly [number, number, number];
 
@@ -69,38 +57,74 @@ export function tilePixels(name: string): Uint8ClampedArray {
 
 /** Resolves to false when no host answered, in which case painted tiles stay in use. */
 export async function loadTextures(): Promise<boolean> {
-  const settled = new AbortController();
-  const signal = AbortSignal.any([settled.signal, AbortSignal.timeout(GIVE_UP_MS)]);
   try {
-    atlas = await Promise.any(HOSTS.map(async (host, rank) => {
-      if (rank > 0) await new Promise((resolve) => setTimeout(resolve, rank * HEAD_START_MS));
-      return fetchAtlas(host, signal);
-    }));
+    atlas = await fromMirror('atlas', async (get) => {
+      const [image, data] = await Promise.all([get('blocks/atlas.png'), get('blocks/data.min.json')]);
+      return { ...await decode(image), regions: await data.json() };
+    });
     return true;
   } catch (error) {
     console.warn('Minecraft textures unavailable, using painted ones.', error);
     return false;
-  } finally {
-    // Whoever lost the race stops downloading, or never starts.
-    settled.abort();
   }
 }
 
-async function fetchAtlas(host: string, signal: AbortSignal): Promise<Atlas> {
-  const get = async (file: string) => {
-    const response = await fetch(`${host}/${file}`, { signal });
-    if (!response.ok) throw new Error(`${response.status} for ${host}/${file}`);
-    return response;
-  };
-  const [image, data] = await Promise.all([get('atlas.png'), get('data.min.json')]);
+async function decode(image: Response): Promise<{ width: number; rgba: Uint8ClampedArray }> {
   const bitmap = await createImageBitmap(await image.blob(), { colorSpaceConversion: 'none' });
   const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true })!;
   context.drawImage(bitmap, 0, 0);
+  return { width: bitmap.width, rgba: context.getImageData(0, 0, bitmap.width, bitmap.height).data };
+}
+
+/** Splits `block/vine|#77ab2f` or `entity/chest/normal@14,0,14,14` into file, crop and tint. */
+export function parseTextureName(name: string): { file: string; crop?: number[]; tint?: Rgb } {
+  const [, file, crop, tint] = /^([^@|]+)(?:@([\d,]+))?(?:\|#([0-9a-f]{6}))?$/.exec(name) ?? [];
+  if (!file) throw new Error(`Bad texture name: ${name}`);
   return {
-    width: bitmap.width,
-    rgba: context.getImageData(0, 0, bitmap.width, bitmap.height).data,
-    regions: await data.json(),
+    file,
+    crop: crop?.split(',').map(Number),
+    tint: tint ? [0, 2, 4].map((i) => parseInt(tint.slice(i, i + 2), 16)) as unknown as Rgb : undefined,
   };
+}
+
+/** Pixels of any block texture of the game, or null if it is unknown. */
+export function blockPixels(name: string): Uint8ClampedArray | null {
+  const { file, tint } = parseTextureName(name);
+  const tile = atlas && crop(file.replace(/^block\//, ''), atlas);
+  if (!tile) return null;
+  multiply(tile, tint);
+  if (!isTranslucent(file)) fillGaps(tile, file.endsWith('_leaves'));
+  return tile;
+}
+
+/** Textures whose partly clear pixels have to be blended rather than cut out. */
+export function isTranslucent(file: string): boolean {
+  return /stained_glass|tinted_glass|\/(frosted_)?ice|slime_block|honey_block|water_still|nether_portal/.test(file);
+}
+
+/** Pixels for each texture a build uses. Chests and the like have their own image files, fetched here. */
+export async function buildPixels(names: readonly string[]): Promise<Uint8ClampedArray[]> {
+  const files = [...new Set(names.map((n) => parseTextureName(n).file).filter((f) => f.startsWith('entity/')))];
+  const images = new Map(await Promise.all(files.map(async (file) => {
+    const image = await fromMirror('assets', async (get) => decode(await get(`assets/minecraft/textures/${file}.png`))).catch(() => null);
+    return [file, image] as const;
+  })));
+  return names.map((name) => {
+    const { file, crop: area = [0, 0, TILE, TILE] } = parseTextureName(name);
+    const image = images.get(file);
+    const tile = image ? cut(image, area) : file.startsWith('block/') ? blockPixels(name) : null;
+    return tile ?? new Uint8ClampedArray(TILE * TILE * 4).map((_, i) => [138, 112, 84, 255][i % 4]!);
+  });
+}
+
+/** Copies up to 16×16 pixels into the top-left corner of a tile. */
+function cut({ width, rgba }: { width: number; rgba: Uint8ClampedArray }, [x0, y0, w, h]: number[]): Uint8ClampedArray {
+  const tile = new Uint8ClampedArray(TILE * TILE * 4);
+  for (let y = 0; y < Math.min(h!, TILE); y++) {
+    const start = ((y0! + y) * width + x0!) * 4;
+    tile.set(rgba.subarray(start, start + Math.min(w!, TILE) * 4), y * TILE * 4);
+  }
+  return tile;
 }
 
 export function extractTile(name: string, from: Atlas): Uint8ClampedArray | null {
@@ -122,7 +146,7 @@ export function extractTile(name: string, from: Atlas): Uint8ClampedArray | null
 /** Copies one 16×16 texture; animated ones are tall strips, of which the first frame is kept. */
 function crop(file: string, { width, rgba, regions }: Atlas): Uint8ClampedArray | null {
   const region = regions[`block/${file}`];
-  if (!region || region[2] !== TILE || region[3] < TILE) return null;
+  if (!region || region[2] < TILE || region[3] < TILE) return null;
   const tile = new Uint8ClampedArray(TILE * TILE * 4);
   for (let y = 0; y < TILE; y++) {
     const start = ((region[1] + y) * width + region[0]) * 4;
