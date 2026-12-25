@@ -1,6 +1,7 @@
 import { AIR, blockId, blockState, IS_CUBE, STATES, type Flora } from './blocks';
 import { Grid } from './grid';
 import { Noise } from './noise';
+import { compileLayer, patchValue, type CompiledLayer } from './layers';
 import type { Params } from './params';
 import { hash3, hashString, Rng } from './random';
 import { buildShape, spikeSection, type IslandShape, type Spike } from './shape';
@@ -14,6 +15,9 @@ const ROCK = 255;
 /** Cells the build fills, and the rooms it keeps below ground: the island leaves both alone. */
 const BUILD = 254;
 const ROOM = 253;
+/** Surface and subsoil cells waiting for the sun to choose their block; rock waits as ROCK. */
+const SUNLIT_SURFACE = 252;
+const SUNLIT_SOIL = 251;
 
 interface Placed {
   shape: IslandShape;
@@ -38,24 +42,25 @@ export function generate(p: Params, site?: Site): Island {
   const placed = layOut(p, site);
   const trees = p.treeDensity > 0 ? treeMargin(p.tree, p.treeSize) : { side: 2, up: 3 };
   const grid = allocate(placed, trees.side, trees.up);
+  const layers = { surface: compileLayer(p.surface), soil: compileLayer(p.soil), rock: compileLayer(p.rock) };
 
   for (const island of placed) {
-    fillColumns(grid, island, p);
+    fillColumns(grid, island, p, layers);
     for (const spike of island.shape.spikes) fillSpike(grid, island, spike, p);
   }
   const buildAt = site ? { x: site.x, y: placed[0]!.shape.ground + 1 - site.buried, z: site.z } : null;
-  if (site && buildAt) reserve(grid, site, buildAt, p);
-  const exposed = paintRock(grid, placed, p);
+  if (site && buildAt) reserve(grid, site, buildAt);
+  const exposed = paintRock(grid, placed, layers.rock);
+  shadeBySun(grid, p, [[SUNLIT_SURFACE, layers.surface], [SUNLIT_SOIL, layers.soil], [ROCK, layers.rock]]);
+  if (site) smother(grid, layers.soil);
   addOre(grid, exposed, p);
   supportFallingBlocks(grid);
   for (const island of placed) decorate(grid, island, p, island === placed[0] ? site : undefined);
   return finish(grid, buildAt);
 }
 
-/** Clears the ground where the build goes. Turf it covers becomes soil, as it would in the game. */
-function reserve(grid: Grid, site: Site, at: { x: number; y: number; z: number }, p: Params): void {
-  const soil = blockId(p.soil);
-  const turf = new Set(['grass_block', 'podzol', 'mycelium', 'crimson_nylium', 'warped_nylium'].map(blockId));
+/** Clears the ground where the build goes. */
+function reserve(grid: Grid, site: Site, at: { x: number; y: number; z: number }): void {
   for (let y = 0, i = 0; y < site.sizeY; y++) {
     for (let z = 0; z < site.sizeZ; z++) {
       for (let x = 0; x < site.sizeX; x++, i++) {
@@ -64,11 +69,16 @@ function reserve(grid: Grid, site: Site, at: { x: number; y: number; z: number }
         // A build taller than the trees leaves the box; its last layer has to stay empty (see paintRock).
         if (at.y + y >= grid.minY + grid.sizeY - 1) return;
         grid.set(at.x + x, at.y + y, at.z + z, mark === OCCUPIED ? BUILD : ROOM);
-        const below = grid.get(at.x + x, at.y + y - 1, at.z + z);
-        if (turf.has(below)) grid.set(at.x + x, at.y + y - 1, at.z + z, soil);
       }
     }
   }
+}
+
+/** Turf under the build becomes soil, as it would in the game. */
+function smother(grid: Grid, soil: CompiledLayer): void {
+  const turf = new Set(['grass_block', 'podzol', 'mycelium', 'crimson_nylium', 'warped_nylium'].map(blockId));
+  const { data, layer } = grid;
+  for (let i = layer; i < data.length; i++) if (data[i] === BUILD && turf.has(data[i - layer]!)) data[i - layer] = soil.ids[0]!;
 }
 
 /** The main island at the origin, then satellites on a loose spiral, never overlapping. */
@@ -116,18 +126,43 @@ function allocate(placed: Placed[], side: number, up: number): Grid {
   return new Grid(x0, y0, z0, sx, sy, sz);
 }
 
-function fillColumns(grid: Grid, { shape, seed, x, y, z }: Placed, p: Params): void {
+function fillColumns(
+  grid: Grid, { shape, seed, x, y, z }: Placed, p: Params, { surface, soil }: { surface: CompiledLayer; soil: CompiledLayer },
+): void {
   const noise = new Noise(`${seed}/soil`);
-  const surface = blockId(p.surface), alternate = blockId(p.surfaceAlt), soil = blockId(p.soil);
-  const threshold = 1 - (p.surfaceAltAmount / 100) * 2;
+  const salt = hashString(`${seed}/layers`);
+  let highest = -Infinity, lowest = Infinity;
+  forEachColumn(shape, (i) => { highest = Math.max(highest, shape.top[i]!); lowest = Math.min(lowest, shape.top[i]!); });
+
+  const surfaceAt = (lx: number, top: number, lz: number): number => {
+    if (surface.single) return surface.ids[0]!;
+    switch (surface.pattern) {
+      case 'patches': return surface.pick(patchValue(noise.fbm2(lx / surface.wave + 40, lz / surface.wave - 40, 2)));
+      case 'random': return surface.pick(hash3(lx, top, lz, salt));
+      case 'sun': return SUNLIT_SURFACE;
+      case 'gradient': return surface.pick((highest - top) / Math.max(1, highest - lowest)
+        + surface.mix * (0.34 * noise.noise2(lx / 6 + 13, lz / 6 - 7) + 0.3 * (hash3(lx, top, lz, salt) - 0.5)));
+    }
+  };
+  const soilAt = (lx: number, h: number, lz: number, depth: number): number => {
+    if (soil.single) return soil.ids[0]!;
+    switch (soil.pattern) {
+      case 'patches': return soil.pick(patchValue(noise.noise3(lx / soil.wave + 90, h / soil.wave, lz / soil.wave - 90)));
+      case 'random': return soil.pick(hash3(lx, h, lz, salt ^ 0x5bd1));
+      case 'sun': return SUNLIT_SOIL;
+      case 'gradient': return soil.pick(depth
+        + soil.mix * (0.34 * noise.noise3(lx / 5 - 21, h / 4, lz / 5 + 33) + 0.3 * (hash3(lx, h, lz, salt ^ 0x5bd1) - 0.5)));
+    }
+  };
+
   forEachColumn(shape, (i, lx, lz) => {
     const top = shape.top[i]!, bottom = shape.bottom[i]!;
     const wanted = p.soilDepth === 0 ? 0 : Math.max(1, Math.round(p.soilDepth + noise.noise2(lx / 7, lz / 7) * 0.9));
     // Keep rock visible from below wherever the column is thick enough.
     const soilDepth = Math.min(wanted, Math.max(0, top - bottom - 1));
-    const patch = p.surfaceAltAmount > 0 && noise.fbm2(lx / 9 + 40, lz / 9 - 40, 2) * 1.5 > threshold;
     for (let h = bottom; h <= top; h++) {
-      const id = h === top ? (patch ? alternate : surface) : h >= top - soilDepth ? soil : ROCK;
+      const id = h === top ? surfaceAt(lx, top, lz)
+        : h >= top - soilDepth ? soilAt(lx, h, lz, (top - 1 - h) / Math.max(1, soilDepth - 1)) : ROCK;
       grid.set(x + lx, y + h, z + lz, id);
     }
   });
@@ -174,12 +209,10 @@ function fillSpike(grid: Grid, { shape, seed, x, y, z }: Placed, s: Spike, p: Pa
  * Whatever the walk cannot reach is floating debris and gets removed.
  * Returns the rock cells that touch air.
  */
-function paintRock(grid: Grid, placed: Placed[], p: Params): number[] {
+function paintRock(grid: Grid, placed: Placed[], rock: CompiledLayer): number[] {
   const { data, sizeX, layer } = grid;
   const seen = new Uint8Array(data.length);
   const exposed: number[] = [];
-  const rocks = [blockId(p.rockTop), blockId(p.rockMid), blockId(p.rockLow)];
-  const blend = p.rockBlend / 100;
   let stack = new Int32Array(1 << 16);
 
   for (const { shape, seed, x, y, z } of placed) {
@@ -206,12 +239,18 @@ function paintRock(grid: Grid, placed: Placed[], p: Params): number[] {
         else if (!seen[n]) { seen[n] = 1; stack[length++] = n; }
       }
       if (data[c] !== ROCK) continue;
+      if (touchesAir) exposed.push(c);
+      // Sunlit rock keeps its placeholder until the whole island stands (see shadeBySun).
+      if (rock.pattern === 'sun' && !rock.single) continue;
       const wy = Math.floor(c / layer), wz = Math.floor((c % layer) / sizeX), wx = (c % layer) % sizeX;
       const lx = wx + grid.minX - x, ly = wy + grid.minY - y, lz = wz + grid.minZ - z;
-      let t = -ly / span;
-      if (blend > 0) t += blend * (0.34 * noise.noise3(lx / 6, ly / 5, lz / 6) + 0.3 * (hash3(lx, ly, lz, salt) - 0.5));
-      data[c] = rocks[t < 1 / 3 ? 0 : t < 2 / 3 ? 1 : 2]!;
-      if (touchesAir) exposed.push(c);
+      if (rock.pattern === 'random') data[c] = rock.pick(hash3(lx, ly, lz, salt));
+      else if (rock.pattern === 'patches') data[c] = rock.pick(patchValue(noise.noise3(lx / rock.wave + 7, ly / rock.wave, lz / rock.wave - 7)));
+      else {
+        let t = -ly / span;
+        if (rock.mix > 0) t += rock.mix * (0.34 * noise.noise3(lx / 6, ly / 5, lz / 6) + 0.3 * (hash3(lx, ly, lz, salt) - 0.5));
+        data[c] = rock.pick(t);
+      }
     }
   }
   for (let i = 0; i < data.length; i++) if (data[i] !== AIR && !seen[i]) data[i] = AIR;
@@ -223,7 +262,7 @@ function addOre(grid: Grid, exposed: number[], p: Params): void {
   if (p.oreDensity === 0 || exposed.length === 0) return;
   const rng = new Rng(`${p.seed}/ore`);
   const ore = blockId(p.ore);
-  const rocks = new Set([p.rockTop, p.rockMid, p.rockLow].map(blockId));
+  const rocks = new Set(compileLayer(p.rock).ids);
   const steps = [1, -1, grid.sizeX, -grid.sizeX, grid.layer, -grid.layer];
   const veins = Math.round(exposed.length * (p.oreDensity / 100) * 0.06);
   for (let v = 0; v < veins; v++) {
@@ -233,6 +272,65 @@ function addOre(grid: Grid, exposed: number[], p: Params): void {
       const next = c + rng.pick(steps);
       if (grid.data[next] !== AIR) c = next;
     }
+  }
+}
+
+/**
+ * Like Axiom's Autoshade: every visible cell of a sunlit layer gets a light level from the sun's direction,
+ * its shadow and how open it is around it. The blocks split the range of light, brightest first, each over a
+ * span set by its weight; hidden cells take the last, darkest one. The range runs down from the brightest cells
+ * of the layer, so a mostly shaded underside still uses the whole list, while an evenly lit plain stays even.
+ */
+function shadeBySun(grid: Grid, p: Params, waiting: [number, CompiledLayer][]): void {
+  const sunlit = waiting.filter(([, l]) => l.pattern === 'sun' && !l.single);
+  if (sunlit.length === 0) return;
+  const { data, sizeX, sizeY, sizeZ, layer } = grid;
+  const az = (p.sunAzimuth * Math.PI) / 180, el = (p.sunElevation * Math.PI) / 180;
+  const sun = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)] as const;
+  const salt = hashString(`${p.seed}/sun`);
+  const at = (x: number, y: number, z: number) =>
+    (x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ ? AIR : data[y * layer + z * sizeX + x]!);
+  const open = (id: number) => id === AIR || id === ROOM;
+
+  const cells = new Map<number, number[]>(sunlit.map(([placeholder]) => [placeholder, []]));
+  for (let i = 0; i < data.length; i++) cells.get(data[i]!)?.push(i);
+
+  for (const [placeholder, l] of sunlit) {
+    const lit: number[] = [], levels: number[] = [];
+    for (const c of cells.get(placeholder)!) {
+      const y = Math.floor(c / layer), z = Math.floor((c % layer) / sizeX), x = c % sizeX;
+      // Open cells within two blocks, nearer ones weighing more, point away from the surface: a smoother normal
+      // than the six faces alone, which would speckle every step of a slope.
+      let nx = 0, ny = 0, nz = 0, air = 0;
+      for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        if (!(dx || dy || dz) || !open(at(x + dx, y + dy, z + dz))) continue;
+        const w = 1 / (dx * dx + dy * dy + dz * dz);
+        nx += dx * w; ny += dy * w; nz += dz * w;
+        air++;
+      }
+      const exposed = open(at(x + 1, y, z)) || open(at(x - 1, y, z)) || open(at(x, y + 1, z)) || open(at(x, y - 1, z)) || open(at(x, y, z + 1)) || open(at(x, y, z - 1));
+      if (!exposed) { data[c] = l.ids[l.ids.length - 1]!; continue; }
+      const length = Math.hypot(nx, ny, nz) || 1;
+      const toward = (nx * sun[0] + ny * sun[1] + nz * sun[2]) / length;
+      const facing = Math.max(0, toward);
+      // March towards the sun from just outside the surface; any block on the way casts a shadow.
+      let shadow = 1;
+      for (let s = 1; s <= 64 && facing > 0; s++) {
+        const px = Math.round(x + (nx / length + sun[0] * s) * 0.75), py = Math.round(y + (ny / length + sun[1] * s) * 0.75);
+        const pz = Math.round(z + (nz / length + sun[2] * s) * 0.75);
+        if ((px !== x || py !== y || pz !== z) && !open(at(px, py, pz))) { shadow = 0.2; break; }
+      }
+      // Faces turned slightly away still catch some light, undersides none: shade deepens all the way round.
+      const direct = Math.min(1, Math.max(0, (toward + 0.4) / 1.4)) * (toward > 0 ? shadow : 1);
+      const light = 0.8 * direct + 0.2 * Math.min(1, Math.max(0, (air / 124 - 0.25) / 0.45))
+        + l.mix * 0.15 * (hash3(x, y, z, salt) - 0.5);
+      lit.push(c);
+      levels.push(light);
+    }
+    const sorted = Float64Array.from(levels).sort();
+    const quantile = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
+    const top = quantile(0.98), span = Math.max(top - quantile(0.02), 0.5);
+    lit.forEach((c, i) => { data[c] = l.pick(Math.max(0, (top - levels[i]!) / span)); });
   }
 }
 

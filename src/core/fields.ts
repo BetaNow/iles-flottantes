@@ -1,5 +1,6 @@
 import { blocksForRole, blockState, type Role } from './blocks';
-import { DEFAULT_PARAMS, type Params } from './params';
+import { decodeLayer, DEFAULT_WEIGHT, encodeLayer, mergeRepeats, type Layer, type Pattern } from './layers';
+import { DEFAULT_PARAMS, LAYER_KEYS, type LayerKey, type Params } from './params';
 import { TREES, type TreeKind } from './trees';
 
 type KeysOf<T> = { [K in keyof Params]: Params[K] extends T ? K : never }[keyof Params];
@@ -14,7 +15,8 @@ export interface Choice {
 export type Field =
   | { kind: 'range'; key: KeysOf<number>; label: string; min: number; max: number; step?: number; unit?: string }
   | { kind: 'choice'; key: Exclude<KeysOf<string>, 'seed'>; label: string; choices: readonly Choice[] }
-  | { kind: 'toggle'; key: KeysOf<boolean>; label: string };
+  | { kind: 'toggle'; key: KeysOf<boolean>; label: string }
+  | { kind: 'layer'; key: LayerKey; label: string; choices: readonly Choice[]; order: Record<Pattern, string> };
 
 export interface FieldGroup {
   title: string;
@@ -32,6 +34,14 @@ const trees: Choice[] = (Object.keys(TREES) as TreeKind[]).map((key) => ({
 const range = (
   key: KeysOf<number>, label: string, min: number, max: number, unit?: string, step?: number,
 ): Field => ({ kind: 'range', key, label, min, max, unit, step });
+
+/** What the order of a layer's blocks means, for each pattern. */
+const ORDER = (gradient: string): Record<Pattern, string> => ({
+  gradient,
+  random: 'Blocks are scattered one by one, in proportion to their share.',
+  patches: 'Blocks gather in patches, in proportion to their share.',
+  sun: 'The first block takes the brightest light, the last the shade and hollows. Shares set how much light each one covers.',
+});
 
 /** Every setting, in display order. Also the reference for validating shared links. */
 export const FIELD_GROUPS: readonly FieldGroup[] = [
@@ -58,15 +68,12 @@ export const FIELD_GROUPS: readonly FieldGroup[] = [
   },
   {
     title: 'Materials', open: true, fields: [
-      { kind: 'choice', key: 'surface', label: 'Surface', choices: materials('surface') },
-      { kind: 'choice', key: 'surfaceAlt', label: 'Surface patches', choices: materials('surface') },
-      range('surfaceAltAmount', 'Patch amount', 0, 100, '%'),
-      { kind: 'choice', key: 'soil', label: 'Subsoil', choices: materials('soil') },
+      { kind: 'layer', key: 'surface', label: 'Surface', choices: materials('surface'), order: ORDER('The first block covers the highest ground, the last the lowest.') },
+      { kind: 'layer', key: 'soil', label: 'Subsoil', choices: materials('soil'), order: ORDER('The first block lies just under the surface, the last deepest.') },
       range('soilDepth', 'Subsoil depth', 0, 10, 'blocks'),
-      { kind: 'choice', key: 'rockTop', label: 'Upper rock', choices: materials('rock') },
-      { kind: 'choice', key: 'rockMid', label: 'Middle rock', choices: materials('rock') },
-      { kind: 'choice', key: 'rockLow', label: 'Lower rock', choices: materials('rock') },
-      range('rockBlend', 'Rock blending', 0, 100, '%'),
+      { kind: 'layer', key: 'rock', label: 'Rock', choices: materials('rock'), order: ORDER('The first block sits at the top, the last at the spike tips.') },
+      range('sunAzimuth', 'Sun direction', 0, 359, '°'),
+      range('sunElevation', 'Sun height', 10, 90, '°'),
       { kind: 'choice', key: 'ore', label: 'Veins', choices: materials('ore') },
       range('oreDensity', 'Vein amount', 0, 100, '%'),
     ],
@@ -101,30 +108,68 @@ export const FIELD_GROUPS: readonly FieldGroup[] = [
 ];
 
 const FIELDS = FIELD_GROUPS.flatMap((g) => g.fields);
+const layerField = (key: LayerKey) => FIELDS.find((f) => f.key === key) as Extract<Field, { kind: 'layer' }>;
+const allowed = (key: LayerKey) => new Set(layerField(key).choices.map((c) => c.key));
 
 /** Short text holding only what differs from the defaults; the page keeps it in its address. */
 export function serialize(p: Params): string {
   const q = new URLSearchParams();
   for (const key of Object.keys(DEFAULT_PARAMS) as (keyof Params)[]) {
-    if (p[key] !== DEFAULT_PARAMS[key]) q.set(key, String(p[key]));
+    const value = p[key], fallback = DEFAULT_PARAMS[key];
+    if (typeof value === 'object') {
+      if (JSON.stringify(value) !== JSON.stringify(fallback)) q.set(key, encodeLayer(value));
+    } else if (value !== fallback) {
+      q.set(key, String(value));
+    }
   }
   return q.toString();
 }
 
-/** Reads `serialize` output, ignoring anything unknown or out of range. */
+/** Reads `serialize` output, and links from before layers had several blocks, ignoring anything invalid. */
 export function deserialize(text: string): Params {
   const q = new URLSearchParams(text);
-  const out: Record<string, string | number | boolean> = { ...DEFAULT_PARAMS };
+  const out: Record<string, unknown> = { ...DEFAULT_PARAMS };
   const seed = q.get('seed');
   if (seed) out.seed = seed.slice(0, 64);
   for (const f of FIELDS) {
     const raw = q.get(f.key);
-    if (raw === null) continue;
+    if (raw === null || f.kind === 'layer') continue;
     if (f.kind === 'toggle') out[f.key] = raw === 'true';
     else if (f.kind === 'choice') { if (f.choices.some((c) => c.key === raw)) out[f.key] = raw; }
     else if (raw.trim() !== '' && Number.isFinite(Number(raw))) out[f.key] = clampTo(f, Number(raw));
   }
+  for (const key of LAYER_KEYS) {
+    const raw = q.get(key);
+    const decoded = raw?.includes('.') ? decodeLayer(raw, allowed(key)) : legacyLayer(key, q);
+    if (decoded) out[key] = decoded;
+  }
   return out as unknown as Params;
+}
+
+/** Older links named one block per setting; this rebuilds the layer that gives the same island. */
+function legacyLayer(key: LayerKey, q: URLSearchParams): Layer | null {
+  const ok = allowed(key);
+  const get = (name: string) => { const v = q.get(name); return v && ok.has(v) ? v : null; };
+  if (key === 'soil') {
+    const soil = get('soil');
+    return soil ? { ...DEFAULT_PARAMS.soil, blocks: [{ key: soil, weight: DEFAULT_WEIGHT }] } : null;
+  }
+  if (key === 'surface') {
+    const base = get('surface'), alt = get('surfaceAlt');
+    const amount = Math.min(100, Math.max(0, Number(q.get('surfaceAltAmount') ?? 0) || 0));
+    if (!base && !alt && !amount) return null;
+    const main = base ?? DEFAULT_PARAMS.surface.blocks[0]!.key;
+    const blocks = amount > 0 ? [{ key: main, weight: 100 - amount }, { key: alt ?? 'moss_block', weight: amount }].filter((b) => b.weight > 0) : [{ key: main, weight: DEFAULT_WEIGHT }];
+    return { ...DEFAULT_PARAMS.surface, blocks };
+  }
+  const names = ['rockTop', 'rockMid', 'rockLow'];
+  if (![...names, 'rockBlend'].some((n) => q.has(n))) return null;
+  const blend = Number(q.get('rockBlend'));
+  return {
+    pattern: 'gradient',
+    blend: q.has('rockBlend') && Number.isFinite(blend) ? Math.min(100, Math.max(0, Math.round(blend))) : DEFAULT_PARAMS.rock.blend,
+    blocks: mergeRepeats(names.map((n, i) => get(n) ?? ['stone', 'stone', 'andesite'][i]!)),
+  };
 }
 
 /** Nearest value the setting accepts. */

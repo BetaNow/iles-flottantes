@@ -67,6 +67,7 @@ function update(next: Params): void {
   settings.sync(params, fileVersion());
   if (seedInput.value !== params.seed) seedInput.value = params.seed;
   history.replaceState(null, '', `#${serialize(params)}`);
+  scene.setSun(params.sunAzimuth, params.sunElevation);
   engine.generate(params, build?.settings ?? null);
 }
 

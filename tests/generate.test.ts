@@ -3,7 +3,8 @@ import { AIR, blockId, IS_CUBE, STATES } from '../src/core/blocks';
 import { generate, type Island } from '../src/core/generate';
 import type { Params } from '../src/core/params';
 import { TREES, type TreeKind } from '../src/core/trees';
-import { params, solidGroups } from './helpers';
+import { layer } from '../src/core/layers';
+import { blocks, params, solidGroups } from './helpers';
 
 const CASES: Record<string, Partial<Params>> = {
   default: {},
@@ -12,10 +13,12 @@ const CASES: Record<string, Partial<Params>> = {
   steep: { hillHeight: 40, hillScale: 0, edgeDrop: 8, depth: 4, terrace: 5 },
   ragged: { irregularity: 100, coastDetail: 100, stretch: 100, roughness: 100 },
   needles: { spikeWidth: 1, spikeLength: 60, lean: 100, spikeDensity: 100, dripstoneTips: true },
-  desert: { surface: 'sand', soil: 'sand', soilDepth: 8, rockTop: 'sandstone', rockMid: 'sandstone', rockLow: 'red_sandstone' },
-  gravel: { surface: 'gravel', soil: 'gravel', soilDepth: 10, depth: 4, spikeDensity: 0, centralSpike: 0 },
+  desert: { surface: blocks('sand'), soil: blocks('sand'), soilDepth: 8, rock: blocks('sandstone', 'sandstone', 'red_sandstone') },
+  gravel: { surface: blocks('gravel'), soil: blocks('gravel'), soilDepth: 10, depth: 4, spikeDensity: 0, centralSpike: 0 },
+  sunlit: { surface: layer('sun', 50, 'sand', 'grass_block', 'moss_block'), soil: layer('sun', 0, 'gravel', 'dirt'), rock: layer('sun', 30, 'calcite', 'stone', 'deepslate') },
+  scattered: { surface: layer('random', 0, 'grass_block', ['podzol', 3]), soil: layer('patches', 80, 'dirt', 'sand'), rock: layer('patches', 20, 'stone', 'gravel', 'tuff') },
   archipelago: { satellites: 8, satelliteSize: 25, satelliteSpread: 40, satelliteHeight: 20 },
-  dressed: { oreDensity: 100, surfaceAltAmount: 50, treeDensity: 100, treeSize: 2, vineDensity: 100, vineLength: 20 },
+  dressed: { oreDensity: 100, surface: layer('patches', 35, 'grass_block', 'moss_block'), treeDensity: 100, treeSize: 2, vineDensity: 100, vineLength: 20 },
 };
 const SEEDS = ['azur', 'b', 'lune-42'];
 const ALL = Object.entries(CASES).flatMap(([name, p]) => SEEDS.map((seed) => ({ name, seed, p: params({ ...p, seed }) })));
@@ -86,7 +89,7 @@ describe('generate', () => {
     const deep = generate(params({ spikeLength: 60 })), shallow = generate(params({ spikeLength: 5 }));
     expect(-deep.grid.minY).toBeGreaterThan(-shallow.grid.minY + 20);
     const nether = generate(params({
-      surface: 'crimson_nylium', soil: 'netherrack', rockTop: 'blackstone', rockMid: 'blackstone', rockLow: 'basalt', tree: 'crimson',
+      surface: blocks('crimson_nylium'), soil: blocks('netherrack'), rock: blocks('blackstone', 'blackstone', 'basalt'), tree: 'crimson',
     }));
     for (const key of ['grass_block', 'dirt', 'stone', 'andesite']) expect(nether.counts[blockId(key)]).toBe(0);
     for (const key of ['crimson_nylium', 'blackstone', 'basalt']) expect(nether.counts[blockId(key)]).toBeGreaterThan(0);

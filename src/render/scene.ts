@@ -35,6 +35,8 @@ export class Scene {
   private frame: Frame | null = null;
   /** The user's build, drawn in its own coordinates and moved onto the island. */
   private build: THREE.Group | null = null;
+  /** Towards the sun. */
+  private sunDirection = new THREE.Vector3(0.75, 0.95, 0.55).normalize();
   private buildTiles: THREE.DataArrayTexture | null = null;
   private queued = false;
 
@@ -128,13 +130,19 @@ export class Scene {
 
     const r = sphere.radius;
     this.sun.target.position.copy(sphere.center);
-    this.sun.position.copy(sphere.center).add(new THREE.Vector3(0.75, 0.95, 0.55).setLength(r * 2));
+    this.sun.position.copy(sphere.center).addScaledVector(this.sunDirection, r * 2);
     const shadow = this.sun.shadow;
     Object.assign(shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: r * 0.5, far: r * 3.5 });
     shadow.camera.updateProjectionMatrix();
     shadow.normalBias = Math.max(0.03, (r * 2 / 4096) * 1.5);
     this.renderer.shadowMap.needsUpdate = true;
     this.requestFrame();
+  }
+
+  /** Places the sun, in degrees; it moves with the next island shown. */
+  setSun(azimuth: number, elevation: number): void {
+    const az = THREE.MathUtils.degToRad(azimuth), el = THREE.MathUtils.degToRad(elevation);
+    this.sunDirection.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
   }
 
   look(view: View): void {

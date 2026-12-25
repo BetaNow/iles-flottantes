@@ -1,6 +1,10 @@
 import { IS_CUBE } from '../src/core/blocks';
 import type { Island } from '../src/core/generate';
+import { layer } from '../src/core/layers';
 import { DEFAULT_PARAMS, type Params } from '../src/core/params';
+
+/** A layer with one block, or a top-to-bottom gradient of several. */
+export const blocks = (...keys: string[]) => layer('gradient', 45, ...keys);
 
 export const params = (changes: Partial<Params> = {}): Params => ({ ...DEFAULT_PARAMS, ...changes });
 

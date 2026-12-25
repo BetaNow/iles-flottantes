@@ -6,6 +6,17 @@ Floating island generator for Minecraft, in the browser: live settings, 3D previ
 
 The page address holds the seed and every setting, so copying it shares the exact island on screen.
 
+## Mixing materials
+
+Surface, subsoil and rock each take up to eight blocks, with a share for each and a pattern that spreads them:
+
+| Pattern | What it does |
+| --- | --- |
+| Gradient | Top to bottom, in list order, with adjustable blending |
+| Random | Block by block, in proportion to the shares |
+| Patches | Clumps of each block, with adjustable size |
+| Sun | Like Axiom's Autoshade: faces turned to the sun take the first blocks, shade and hollows the last. The sun's direction and height also move the preview's light. |
+
 ## Trying your own build on an island
 
 Drop a `.litematic` anywhere on the page. It is shown with its real block shapes, and the island adapts: land under its
@@ -44,7 +55,8 @@ Every push to `main` runs the tests, then updates the online page.
 | `src/core/generate.ts` | Turning shapes into blocks: rock, veins, vegetation, islets |
 | `src/core/trees.ts` | Trees |
 | `src/core/blocks.ts` | Block catalogue and properties |
-| `src/core/fields.ts` | Settings shown in the panel, and their limits |
+| `src/core/layers.ts` | Material layers and their patterns (the sun pattern lives in `generate.ts`) |
+| `src/core/fields.ts` | Settings shown in the panel, their limits, and reading older links |
 | `src/core/presets.ts` | Ready-made styles |
 | `src/core/schematic.ts`, `site.ts` | Reading a `.litematic`, and what the island must do to hold it |
 | `src/core/export.ts`, `nbt.ts` | Writing `.litematic` and `.schem` files |

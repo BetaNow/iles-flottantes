@@ -9,7 +9,7 @@ import { applyPreset, PRESETS } from '../src/core/presets';
 import { readLitematic, stateKey, type Build } from '../src/core/schematic';
 import { buildSite, ENCLOSED, FREE, guessBuried, OCCUPIED } from '../src/core/site';
 import { findVersion } from '../src/core/versions';
-import { params, solidGroups } from './helpers';
+import { blocks, params, solidGroups } from './helpers';
 
 type Draw = (x: number, y: number, z: number) => string;
 
@@ -65,7 +65,7 @@ describe('the site left for a build', () => {
 
 const STYLES: Record<string, Partial<Params>> = {
   default: {}, tiny: { radius: 6, depth: 2 }, steep: { hillHeight: 40, hillScale: 0, terrace: 5 }, lush: { treeDensity: 100, treeSize: 2, vineDensity: 100 },
-  ragged: { irregularity: 100, coastDetail: 100, edgeDrop: 8 }, archipelago: { satellites: 6 }, sand: { surface: 'sand', soil: 'sand', soilDepth: 8 },
+  ragged: { irregularity: 100, coastDetail: 100, edgeDrop: 8 }, archipelago: { satellites: 6 }, sand: { surface: blocks('sand'), soil: blocks('sand'), soilDepth: 8 }, sun: { rock: { pattern: 'sun', blend: 30, blocks: [{ key: 'calcite', weight: 1 }, { key: 'deepslate', weight: 1 }] } },
 };
 const CASES = Object.keys(BUILDS).flatMap((b) => Object.keys(STYLES).flatMap((s) => [0, 2].map((buried) => [b as keyof typeof BUILDS, s, buried] as const)));
 

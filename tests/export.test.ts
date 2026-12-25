@@ -4,10 +4,11 @@ import { STATES } from '../src/core/blocks';
 import { exportIsland, packLongs } from '../src/core/export';
 import { generate } from '../src/core/generate';
 import { findVersion } from '../src/core/versions';
+import { layer } from '../src/core/layers';
 import { params, readNbt } from './helpers';
 
 const options = { name: 'Île céleste', author: 'Test', version: findVersion('1.21.11'), now: 1_700_000_000_000 };
-const island = generate(params({ radius: 14, dripstoneTips: true, oreDensity: 40, surfaceAltAmount: 40 }));
+const island = generate(params({ radius: 14, dripstoneTips: true, oreDensity: 40, surface: layer('patches', 35, ['grass_block', 60], ['moss_block', 40]) }));
 const { grid } = island;
 
 const describeState = (name: string, props: Record<string, string> = {}) =>
@@ -91,7 +92,7 @@ describe('game versions', () => {
   });
 
   it('refuses blocks the chosen version does not have', async () => {
-    const pale = generate(params({ radius: 8, surface: 'pale_moss_block' }));
+    const pale = generate(params({ radius: 8, surface: layer('patches', 35, 'pale_moss_block') }));
     await expect(exportIsland(pale, 'litematic', { ...options, version: findVersion('1.20.1') })).rejects.toThrow(/Pale Moss Block/);
     await expect(exportIsland(pale, 'litematic', options)).resolves.toBeInstanceOf(Uint8Array);
   });

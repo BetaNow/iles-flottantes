@@ -1,3 +1,4 @@
+import { layer } from './layers';
 import { DEFAULT_PARAMS, type Params } from './params';
 
 export interface Preset {
@@ -10,7 +11,7 @@ export const PRESETS: readonly Preset[] = [
   {
     label: 'Great spire', changes: {
       radius: 22, stretch: 5, irregularity: 35, hillHeight: 4, depth: 26, taper: 150, centralSpike: 100,
-      spikeLength: 42, spikeWidth: 2.5, spikeDensity: 75, rockMid: 'andesite', rockLow: 'tuff', treeDensity: 15,
+      spikeLength: 42, spikeWidth: 2.5, spikeDensity: 75, rock: layer('gradient', 45, 'stone', 'andesite', 'tuff'), treeDensity: 15,
     },
   },
   {
@@ -26,32 +27,33 @@ export const PRESETS: readonly Preset[] = [
   },
   {
     label: 'Cherry grove', changes: {
-      surface: 'grass_block', tree: 'cherry', treeDensity: 45, flowerDensity: 35, grassDensity: 35,
-      rockTop: 'calcite', rockMid: 'diorite', rockLow: 'andesite', vineDensity: 0, hillHeight: 5,
+      tree: 'cherry', treeDensity: 45, flowerDensity: 35, grassDensity: 35,
+      rock: layer('gradient', 45, 'calcite', 'diorite', 'andesite'), vineDensity: 0, hillHeight: 5,
     },
   },
   {
     label: 'Jungle', changes: {
-      surfaceAlt: 'moss_block', surfaceAltAmount: 55, tree: 'azalea', treeDensity: 60, treeSize: 1.2, grassDensity: 60,
-      rockTop: 'mossy_cobblestone', rockMid: 'stone', rockLow: 'tuff', vineDensity: 65, vineLength: 14, dripstoneTips: true,
+      surface: layer('patches', 35, ['grass_block', 45], ['moss_block', 55]), tree: 'azalea', treeDensity: 60, treeSize: 1.2, grassDensity: 60,
+      rock: layer('gradient', 45, 'mossy_cobblestone', 'stone', 'tuff'), vineDensity: 65, vineLength: 14, dripstoneTips: true,
     },
   },
   {
     label: 'Snowy peak', changes: {
-      surface: 'snow_block', surfaceAlt: 'stone', surfaceAltAmount: 12, soil: 'snow_block', soilDepth: 2, tree: 'spruce',
-      treeDensity: 45, hillHeight: 20, hillScale: 60, rockTop: 'stone', rockMid: 'andesite', rockLow: 'packed_ice', vineDensity: 0,
+      surface: layer('patches', 35, ['snow_block', 88], ['stone', 12]), soil: layer('gradient', 40, 'snow_block'), soilDepth: 2, tree: 'spruce',
+      treeDensity: 45, hillHeight: 20, hillScale: 60, rock: layer('gradient', 45, 'stone', 'andesite', 'packed_ice'), vineDensity: 0,
     },
   },
   {
     label: 'Mesa', changes: {
-      surface: 'red_sand', soil: 'orange_terracotta', soilDepth: 4, rockTop: 'terracotta', rockMid: 'red_terracotta',
-      rockLow: 'brown_terracotta', rockBlend: 15, terrace: 3, hillHeight: 14, tree: 'acacia', treeDensity: 12,
+      surface: layer('patches', 35, 'red_sand'), soil: layer('gradient', 40, 'orange_terracotta'), soilDepth: 4,
+      rock: layer('gradient', 15, 'terracotta', 'red_terracotta', 'brown_terracotta'), terrace: 3, hillHeight: 14, tree: 'acacia', treeDensity: 12,
       grassDensity: 12, vineDensity: 0,
     },
   },
   {
     label: 'Nether', changes: {
-      surface: 'crimson_nylium', soil: 'netherrack', rockTop: 'netherrack', rockMid: 'blackstone', rockLow: 'basalt',
+      surface: layer('patches', 35, 'crimson_nylium'), soil: layer('gradient', 40, 'netherrack'),
+      rock: layer('gradient', 45, 'netherrack', 'blackstone', 'basalt'),
       ore: 'magma_block', oreDensity: 45, tree: 'crimson', treeDensity: 35, grassDensity: 40, vineDensity: 0,
       spikeLength: 30, spikeWidth: 2.5, spikeDensity: 75,
     },

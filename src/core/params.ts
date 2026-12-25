@@ -1,3 +1,4 @@
+import { layer, type Layer } from './layers';
 import type { TreeKind } from './trees';
 
 export interface Params {
@@ -23,15 +24,13 @@ export interface Params {
   lean: number;
   dripstoneTips: boolean;
   // Materials
-  surface: string;
-  surfaceAlt: string;
-  surfaceAltAmount: number;
-  soil: string;
+  surface: Layer;
+  soil: Layer;
   soilDepth: number;
-  rockTop: string;
-  rockMid: string;
-  rockLow: string;
-  rockBlend: number;
+  rock: Layer;
+  /** Where the sun stands, for layers shaded by it and for the preview's light. Degrees. */
+  sunAzimuth: number;
+  sunElevation: number;
   ore: string;
   oreDensity: number;
   // Vegetation
@@ -55,11 +54,16 @@ export const DEFAULT_PARAMS: Params = {
   hillHeight: 7, hillScale: 50, terrace: 1, edgeDrop: 2,
   depth: 11, taper: 110, roughness: 40, centralSpike: 65,
   spikeDensity: 70, spikeLength: 28, spikeWidth: 3.5, lean: 15, dripstoneTips: false,
-  surface: 'grass_block', surfaceAlt: 'moss_block', surfaceAltAmount: 0,
-  soil: 'dirt', soilDepth: 3,
-  rockTop: 'stone', rockMid: 'stone', rockLow: 'andesite', rockBlend: 45,
+  surface: layer('patches', 35, 'grass_block'),
+  soil: layer('gradient', 40, 'dirt'),
+  soilDepth: 3,
+  rock: layer('gradient', 45, ['stone', 100], 'andesite'),
+  sunAzimuth: 36, sunElevation: 46,
   ore: 'coal_ore', oreDensity: 0,
   tree: 'oak', treeDensity: 25, treeSize: 1, grassDensity: 25, flowerDensity: 10,
   vineDensity: 15, vineLength: 6,
   satellites: 0, satelliteSize: 30, satelliteSpread: 30, satelliteHeight: 12,
 };
+
+export const LAYER_KEYS = ['surface', 'soil', 'rock'] as const;
+export type LayerKey = (typeof LAYER_KEYS)[number];
